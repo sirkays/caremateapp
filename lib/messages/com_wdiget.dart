@@ -1,0 +1,176 @@
+import 'package:caremate/auth/auth_service.dart';
+import 'package:caremate/chat/chat_service.dart';
+import 'package:caremate/messages/chat_page.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+class ComWidget extends StatelessWidget {
+  final String img1;
+  final String username;
+  final String email;
+  final String uid;
+  final ChatService _chatService = ChatService();
+
+  ComWidget({
+    super.key,
+    required this.img1,
+    required this.username,
+    required this.email,
+    required this.uid,
+  });
+
+  static String getTimeStamp(timeStamp) {
+    Timestamp? timestamp = timeStamp;
+    String formattedDate = "";
+    if (timestamp != null) {
+      DateTime dateTime = timestamp.toDate();
+      DateTime now = DateTime.now();
+      int differenceInDays = DateTime(now.year, now.month, now.day)
+          .difference(DateTime(dateTime.year, dateTime.month, dateTime.day))
+          .inDays;
+
+      if (differenceInDays == 0) {
+        formattedDate = DateFormat('hh:mm a').format(dateTime);
+      } else if (differenceInDays == 1) {
+        formattedDate = "Yesterday";
+      } else {
+        formattedDate = DateFormat('MM/dd/yy').format(dateTime);
+      }
+    }
+    return  formattedDate;
+  }
+
+
+  Future<Map<String, dynamic>?> _fetchLastMessage() async {
+    final messageData = await _chatService.getLastMessage(uid);
+    return ChatService.formatMessage(messageData);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, dynamic>?> (
+      future: _fetchLastMessage(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+          return const Center(
+              child:CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
+              )); // Placeholder during loading
+        }
+        if (snapshot.hasError) {
+          return const Text("Error loading message");
+        }
+        final data = snapshot.data;
+        final lastMessage = data?['lastMessage'] ?? "New User";
+        final formattedDate = data?['formattedDate'] ?? "";
+
+        if (lastMessage == "New User" || lastMessage.isEmpty) {
+          return Container(
+            width: 300,
+            height: 200,
+            decoration: BoxDecoration(
+              color: Colors.lightBlue.shade100, // Light blue background
+              borderRadius: BorderRadius.circular(16), // Rounded edges
+            ),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.blue, // Blue pill background
+                  borderRadius: BorderRadius.circular(30), // Rounded pill shape
+                ),
+                child: const Text(
+                  'You have no chat',
+                  style: TextStyle(
+                    color: Colors.white, // White text
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return InkWell(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => MessagesChatScreenAlt(
+                  fullName: username,
+                  receiverEmail: email,
+                  receiverID: uid,
+                ),
+              ),
+            );
+          },
+          child: Stack(
+            alignment: Alignment.bottomRight,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(5.0),
+                    child: FutureBuilder<DocumentSnapshot>(
+                      future: FirebaseFirestore.instance
+                          .collection('Users')
+                          .doc(uid) // Make sure `userId` is available in scope
+                          .get(),
+                      builder: (context, snapshot) {
+                        String? imageUrl;
+                        if (snapshot.hasData && snapshot.data!.exists) {
+                          final data = snapshot.data!.data() as Map<String, dynamic>;
+                          imageUrl = data['profileImageUrl'] as String?;
+                        }
+
+                        return CircleAvatar(
+                          radius: 15, // height of 30
+                          backgroundImage: (imageUrl != null && imageUrl.isNotEmpty)
+                              ? NetworkImage(imageUrl)
+                              : AssetImage(img1) as ImageProvider,
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        username,
+                        style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        lastMessage,
+                        style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                          fontSize: 12,
+                          color: Theme.of(context).disabledColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  formattedDate,
+                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                    fontSize: 12,
+                    color: Theme.of(context).disabledColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+}
