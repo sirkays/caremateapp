@@ -236,7 +236,7 @@ class _OtherInfoPageState extends State<OtherInfoPage> {
         await box.put('checks',
             {"background": "0", "vehicle": "0", "first_aid": "0", "cpr": "0"});
         await box.put('userCare', {"count": "0"});
-        await box.put('active', true);
+        await box.put('active', false);
         await box.put('completed', true);
         await saveUserDataToFirestore();
       }catch (e){

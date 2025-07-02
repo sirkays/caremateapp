@@ -7,6 +7,7 @@ import 'package:caremate/Widget/textFiealds.dart';
 import 'package:caremate/auth/auth_service.dart';
 import 'package:caremate/auth/email_verification.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../Widget/password.dart';
 
@@ -38,7 +39,12 @@ class _SignUpStep3ScreenState extends State<SignUpStep3Screen> {
     _confirmPwController.dispose();
     super.dispose();
   }
-
+  Future<void> _launchURL(String link) async {
+    final Uri url = Uri.parse(link);
+    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+      throw Exception('Could not launch $url');
+    }
+  }
   void register(BuildContext context) async {
     final auth = AuthService();
 
@@ -306,13 +312,19 @@ class _SignUpStep3ScreenState extends State<SignUpStep3Screen> {
               SizedBox(
                 height: 5,
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text("Term of Service and Privacy Policy",
-                      style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                          fontSize: 12, color: Theme.of(context).primaryColor)),
-                ],
+
+              InkWell(
+                onTap: () {
+                  _launchURL('https://caremateapp.com/#privacy_policy');
+                },
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text("Term of Service and Privacy Policy",
+                        style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                            fontSize: 12, color: Theme.of(context).primaryColor)),
+                  ],
+                )
               ),
               SizedBox(
                 height: 20,

@@ -416,17 +416,17 @@ class _MessagesChatScreenAltState extends State<MessagesChatScreenAlt> {
           FutureBuilder<DocumentSnapshot>(
             future: FirebaseFirestore.instance
                 .collection('Users')
-                .doc(userId) // Make sure `userId` is available in scope
+                .doc(userId)
                 .get(),
             builder: (context, snapshot) {
               String? imageUrl;
               if (snapshot.hasData && snapshot.data!.exists) {
-                final data = snapshot.data!.data() as Map<String, dynamic>;
-                imageUrl = data['profileImageUrl'] as String?;
+                final userData = snapshot.data!.data() as Map<String, dynamic>;
+                imageUrl = userData['profileImageUrl'] as String?;
               }
 
               return CircleAvatar(
-                radius: 15, // height of 30
+                radius: 15,
                 backgroundImage: (imageUrl != null && imageUrl.isNotEmpty)
                     ? NetworkImage(imageUrl)
                     : AssetImage(ConstanceData.avatar) as ImageProvider,
@@ -436,42 +436,24 @@ class _MessagesChatScreenAltState extends State<MessagesChatScreenAlt> {
         ],
       );
     } else {
+      // FIXED: Only show sender's avatar for receiver messages
       return Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           FutureBuilder<DocumentSnapshot>(
             future: FirebaseFirestore.instance
                 .collection('Users')
-                .doc(userId) // Make sure `userId` is available in scope
+                .doc(data['senderID'])
                 .get(),
             builder: (context, snapshot) {
               String? imageUrl;
               if (snapshot.hasData && snapshot.data!.exists) {
-                final data = snapshot.data!.data() as Map<String, dynamic>;
-                imageUrl = data['profileImageUrl'] as String?;
+                final userData = snapshot.data!.data() as Map<String, dynamic>;
+                imageUrl = userData['profileImageUrl'] as String?;
               }
 
               return CircleAvatar(
-                radius: 15, // height of 30
-                backgroundImage: (imageUrl != null && imageUrl.isNotEmpty)
-                    ? NetworkImage(imageUrl)
-                    : AssetImage(ConstanceData.avatar) as ImageProvider,
-              );
-            },
-          ),FutureBuilder<DocumentSnapshot>(
-            future: FirebaseFirestore.instance
-                .collection('Users')
-                .doc(data['senderID']) // Make sure `userId` is available in scope
-                .get(),
-            builder: (context, snapshot) {
-              String? imageUrl;
-              if (snapshot.hasData && snapshot.data!.exists) {
-                final data = snapshot.data!.data() as Map<String, dynamic>;
-                imageUrl = data['profileImageUrl'] as String?;
-              }
-
-              return CircleAvatar(
-                radius: 15, // height of 30
+                radius: 15,
                 backgroundImage: (imageUrl != null && imageUrl.isNotEmpty)
                     ? NetworkImage(imageUrl)
                     : AssetImage(ConstanceData.avatar) as ImageProvider,

@@ -557,8 +557,8 @@ class _RequestManagerScreenState extends State<RequestManagerScreen> {
                                                                 SizedBox(
                                                                     width: 5),
                                                                 Text(
-                                                                  data['userInfo']['address'].length > 30
-                                                                      ? "${data['userInfo']['address'].substring(0, 30)}..."
+                                                                  data['userInfo']['address'].length > 20
+                                                                      ? "${data['userInfo']['address'].substring(0, 20)}..."
                                                                       : data['userInfo']['address'],
                                                                   style: Theme.of(context).textTheme.displayLarge!.copyWith(
                                                                     fontSize: 10,
@@ -703,7 +703,7 @@ class _RequestManagerScreenState extends State<RequestManagerScreen> {
                                       children: [
                                         Container(
                                           padding: const EdgeInsets.symmetric(
-                                              horizontal: 20, vertical: 10),
+                                              horizontal: 15, vertical: 5),
                                           decoration: BoxDecoration(
                                             color: requestData['status'] ==
                                                 'pending'
@@ -842,30 +842,34 @@ class _RequestManagerScreenState extends State<RequestManagerScreen> {
                                     fontSize: 16,
                                   ),
                                 ),
-                                TextButton(
-                                  onPressed: () {
-                                    _showConfirmationDialog(context);
-                                  },
-                                  style: TextButton.styleFrom(
-                                    foregroundColor:
-                                    Colors.red,
+                                if (requestData['status'] != 'cancelled')...[
+                                  TextButton(
+                                      onPressed: () {
+                                        _showConfirmationDialog(context);
+                                      },
+                                      style: TextButton.styleFrom(
+                                        foregroundColor:
+                                        Colors.red,
 
-                                    // Red text color
+                                        // Red text color
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.center,
+                                        child:Text(
+                                          'Cancel Request',
+                                          style: TextStyle(
+                                            decoration: TextDecoration
+                                                .underline, // Underline text
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      )),
+                                  SizedBox(
+                                    height: 5,
                                   ),
-                                  child: Align(
-                                    alignment: Alignment.center,
-                                    child:Text(
-                                    'Cancel Request',
-                                    style: TextStyle(
-                                      decoration: TextDecoration
-                                          .underline, // Underline text
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                )),
-                                SizedBox(
-                                  height: 5,
-                                ),
+                                ],
+
+
                                 if(!_isCaregiver)
                                   if (requestData['status'] == 'active')
                                     Column(

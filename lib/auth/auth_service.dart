@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:http/http.dart' as http;
 
 class AuthService{
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -143,26 +146,53 @@ class AuthService{
       throw Exception("Failed to check email existence.");
     }
   }
-
-  Future<UserCredential> signUpWithEmailPassword(String email, password,fullName, userType) async{
-    try{
-      UserCredential userCredential =  await _auth.createUserWithEmailAndPassword(email: email, password: password);
-      await _firestore.collection("Users").doc(userCredential.user!.uid).set(
-          {
-            'uid':userCredential.user!.uid,
-            'email':email,
-            'userType':userType,
-            'fullName':fullName,
-            'darkMode':false,
-            'createdAt': FieldValue.serverTimestamp(),
-          }
+  Future<UserCredential> signUpWithEmailPassword(
+      String email, password, fullName, userType,
+      ) async {
+    try {
+      UserCredential userCredential = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
       );
-          return userCredential;
+
+      Duration subscriptionLength = const Duration(days: 7);
+      final expireTimestamp = Timestamp.fromDate(DateTime.now().add(subscriptionLength));
+
+      await _firestore.collection("Users").doc(userCredential.user!.uid).set({
+        'uid': userCredential.user!.uid,
+        'email': email,
+        'userType': userType,
+        'fullName': fullName,
+        'darkMode': false,
+        'createdAt': FieldValue.serverTimestamp(),
+        'userSubscription': 'standard',
+        'userSubscriptionExpireDate': expireTimestamp,
+      });
+
+      // Call Django API to send emails
+     // await _sendWelcomeEmails(email, fullName, userType);
+
+      return userCredential;
     } on FirebaseAuthException catch (e) {
       throw Exception(e.code);
     }
   }
 
+  Future<void> _sendWelcomeEmails(String email, String fullName, String userType) async {
+    final url = Uri.parse('https://dev.counterfix.io/api/send-welcome-emails/');
+    final headers = {'Content-Type': 'application/json'};
+    final body = json.encode({
+      'email': email,
+      'fullName': fullName,
+      'userType': userType,
+    });
+
+    final response = await http.post(url, headers: headers, body: body);
+
+    if (response.statusCode != 200) {
+      throw Exception('Failed to send welcome emails: ${response.body}');
+    }
+  }
   // sign out
  Future<void> signOut() async{
     return await _auth.signOut();

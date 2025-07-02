@@ -1,8 +1,10 @@
 import 'dart:io';
 import 'package:caremate/Widget/buttons.dart';
+import 'package:caremate/Widget/phonefields.dart';
 import 'package:caremate/Widget/textfields.dart';
 import 'package:caremate/caregiver_info/education.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
 
 class BankingDetailsPage extends StatefulWidget {
@@ -86,16 +88,27 @@ class _BankingDetailsPageState extends State<BankingDetailsPage> {
                   style: TextStyle(fontSize: 14),
                 ),
                 const SizedBox(height: 20),
-                MyTextCustomField(
+                MyPhoneCustomField(
                   controller: _accountNumberController,
-                  labelText: 'Bank Account Number',
+                  labelText: 'Phone Number',
+                  click: () {},
+                  keyboardtype: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(15),
+                  ],
                   validator: (value) {
                     if (value == null || value.isEmpty) {
-                      return 'Please enter your account number';
+                      return 'Please provide your account number';
+                    }
+                    if (!RegExp(r'^\d+$').hasMatch(value)) {
+                      return 'Only numbers are allowed';
+                    }
+                    if (value.length < 12) {
+                      return 'Account must be at least 12 digits';
                     }
                     return null;
                   },
-                  click: () {  },
                 ),
                 const SizedBox(height: 16),
                 MyTextCustomField(

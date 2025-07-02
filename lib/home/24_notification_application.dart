@@ -3,6 +3,7 @@
 import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
 import 'package:caremate/Find/request_status.dart';
+import 'package:caremate/More/payment_history.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -142,25 +143,39 @@ class _NotificationApplicationScreenState extends State<NotificationApplicationS
                   ),
                 ),
               );
-            }
-
-          },
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                note,
-                style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                  fontSize: 12,
+            } else if (page == 'history') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PaymentHistoryScreen(),
                 ),
-              ),
-              SizedBox(height: 5),
-              Text(
-                time,
-                style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 12, color: Theme.of(context).disabledColor),
-              ),
-            ],
+              );
+            }
+          },
+          child: Container(
+            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8), // 80% of screen width
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  note,
+                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                    fontSize: 12,
+                  ),
+                  softWrap: true,    // Enable text wrapping
+                  overflow: TextOverflow.visible, // Allow text to expand vertically
+                  maxLines: 10,      // Maximum lines before truncation
+                ),
+                SizedBox(height: 5),
+                Text(
+                  time,
+                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                    fontSize: 12,
+                    color: Theme.of(context).disabledColor,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],

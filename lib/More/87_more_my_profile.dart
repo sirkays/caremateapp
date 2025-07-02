@@ -1,5 +1,7 @@
 import 'dart:io';
-
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
 import 'package:caremate/Widget/textfields.dart';
@@ -7,7 +9,6 @@ import 'package:caremate/auth/auth_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 class MoreMyProfileScreen extends StatefulWidget {
@@ -22,6 +23,7 @@ class _MoreMyProfileScreenState extends State<MoreMyProfileScreen> {
   String? _profileImageUrl;
   final AuthService _authService = AuthService();
   final ImagePicker _picker = ImagePicker();
+  final Map<String, String> _profileImageCache = {};
 
   @override
   void initState() {
@@ -33,6 +35,9 @@ class _MoreMyProfileScreenState extends State<MoreMyProfileScreen> {
     final url = await _authService.loadProfileImage();
     setState(() {
       _profileImageUrl = url;
+      if (url != null) {
+        _profileImageCache['current_user'] = url;
+      }
     });
   }
 
@@ -150,10 +155,45 @@ class _MoreMyProfileScreenState extends State<MoreMyProfileScreen> {
         .doc(user.uid)
         .update({'profileImageUrl': downloadUrl});
 
-    // Update UI
+    // Update UI and cache
     setState(() {
       _profileImageUrl = downloadUrl;
+      _profileImageCache['current_user'] = downloadUrl;
     });
+  }
+
+  Widget _buildProfileImage() {
+    return SizedBox(
+      width: 60,
+      height: 60,
+      child: ClipOval(
+        child: _pickedImage != null
+            ? Image.file(
+          _pickedImage!,
+          fit: BoxFit.cover,
+        )
+            : _profileImageUrl != null
+            ? CachedNetworkImage(
+          imageUrl: _profileImageUrl!,
+          fit: BoxFit.cover,
+          placeholder: (context, url) => Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Container(
+              color: Colors.grey[300],
+            ),
+          ),
+          errorWidget: (context, url, error) => Image.asset(
+            ConstanceData.b26,
+            fit: BoxFit.cover,
+          ),
+        )
+            : Image.asset(
+          ConstanceData.b26,
+          fit: BoxFit.cover,
+        ),
+      ),
+    );
   }
 
   @override
@@ -229,15 +269,7 @@ class _MoreMyProfileScreenState extends State<MoreMyProfileScreen> {
                           Stack(
                             alignment: Alignment.bottomRight,
                             children: [
-                              CircleAvatar(
-                                radius: 30,
-                                backgroundImage: _pickedImage != null
-                                    ? FileImage(_pickedImage!)
-                                    : (_profileImageUrl != null
-                                    ? NetworkImage(_profileImageUrl!)
-                                as ImageProvider
-                                    : AssetImage(ConstanceData.b26)),
-                              ),
+                              _buildProfileImage(),
                               Positioned(
                                 right: 0,
                                 bottom: 0,
@@ -245,7 +277,7 @@ class _MoreMyProfileScreenState extends State<MoreMyProfileScreen> {
                                   onTap: _pickAndUploadImage,
                                   child: Container(
                                     padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
+                                    decoration: const BoxDecoration(
                                       color: Colors.white,
                                       shape: BoxShape.circle,
                                       boxShadow: [

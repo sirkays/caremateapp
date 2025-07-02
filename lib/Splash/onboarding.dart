@@ -147,7 +147,7 @@ class _OnBoardingScreenState extends State<OnBoardingScreen> {
                 SizedBox(
                   height: 30,
                 ),
-                Row(
+                /*Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
@@ -163,7 +163,7 @@ class _OnBoardingScreenState extends State<OnBoardingScreen> {
                                 fontSize: 12,
                                 color: Theme.of(context).primaryColor))
                   ],
-                ),
+                ),*/
                 SizedBox(
                   height: 20,
                 ),

@@ -1,14 +1,16 @@
 // ignore_for_file: annotate_overrides, prefer_const_constructors, unnecessary_new, prefer_const_literals_to_create_immutables, file_names
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
 import 'package:caremate/Find/36_find_recommended_map_view.dart';
 import 'package:caremate/Find/37_caregiver_profile.dart';
 import 'package:caremate/Find/38_caregiver_profile_scoll.dart';
 import 'package:caremate/auth/auth_service.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' as firestore;
+import 'package:firebase_database/firebase_database.dart' as rtdb;
 
 class FindScreen extends StatefulWidget {
   final AnimationController animationController;
@@ -23,11 +25,18 @@ class FindScreen extends StatefulWidget {
 class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
   late AnimationController _animationController;
   late ScrollController controller;
-  List<QueryDocumentSnapshot> _filteredCaregivers = [];
+  List<firestore.QueryDocumentSnapshot> _filteredCaregivers = [];
   final AuthService _authService = AuthService();
   bool isLoadingSliderDetail = false;
   var sliderImageHieght = 0.0;
   String selectedFilter = 'recommended';
+  int _visibleCount = 10;
+
+  void _loadMore() {
+    setState(() {
+      _visibleCount += 10;
+    });
+  }
   void initState() {
     _animationController =
         AnimationController(duration: Duration(milliseconds: 0), vsync: this);
@@ -65,10 +74,168 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
     });
   }
 
+  String _formatTime12(TimeOfDay time) {
+    final hour = time.hourOfPeriod;
+    final period = time.hour < 12 ? 'AM' : 'PM';
+    return '$hour $period';
+  }
+
+  Future<TimeOfDay?> _selectHour12(BuildContext context, TimeOfDay initialTime) async {
+    // Convert to 12-hour format
+    int initialHour12 = initialTime.hourOfPeriod;
+    String initialPeriod = initialTime.hour < 12 ? 'AM' : 'PM';
+
+    // Create state holders
+    int selectedHour = initialHour12;
+    String selectedPeriod = initialPeriod;
+
+    TimeOfDay? result = await showDialog<TimeOfDay>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setStateDialog) {
+            return AlertDialog(
+              title: const Center(child: Text("Select Hour")),
+              content: Container(
+                width: double.maxFinite,
+                height: 300,
+                child: Column(
+                  children: [
+                    // AM/PM Toggle
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        InkWell(
+                          onTap: () {
+                            setStateDialog(() {
+                              selectedPeriod = 'AM';
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: selectedPeriod == 'AM'
+                                  ? const Color(0xFF53C4FE)
+                                  : Colors.grey.shade200,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              "AM",
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: selectedPeriod == 'AM'
+                                    ? Colors.white
+                                    : Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        InkWell(
+                          onTap: () {
+                            setStateDialog(() {
+                              selectedPeriod = 'PM';
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: selectedPeriod == 'PM'
+                                  ? const Color(0xFF53C4FE)
+                                  : Colors.grey.shade200,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              "PM",
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: selectedPeriod == 'PM'
+                                    ? Colors.white
+                                    : Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Hour Grid
+                    Expanded(
+                      child: GridView.builder(
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 4,
+                          mainAxisSpacing: 10,
+                          crossAxisSpacing: 10,
+                          childAspectRatio: 1.5,
+                        ),
+                        itemCount: 12,
+                        itemBuilder: (context, index) {
+                          final hour = index + 1;
+                          final isSelected = hour == selectedHour;
+                          return InkWell(
+                            onTap: () {
+                              setStateDialog(() {
+                                selectedHour = hour;
+                              });
+                            },
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? const Color(0xFF53C4FE)
+                                    : Colors.lightBlue.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  hour.toString(),
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected ? Colors.white : Colors.black,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+                ),
+                TextButton(
+                  onPressed: () {
+                    // Convert back to 24-hour format
+                    int hour24 = selectedPeriod == 'AM'
+                        ? (selectedHour == 12 ? 0 : selectedHour)
+                        : (selectedHour == 12 ? 12 : selectedHour + 12);
+
+                    Navigator.pop(context, TimeOfDay(hour: hour24, minute: 0));
+                  },
+                  child: const Text("OK", style: TextStyle(color: Color(0xFF53C4FE))),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    return result;
+  }
+
   // Returns a query based on the selected filter
-  Stream<QuerySnapshot> _getFilteredQuery() {
-    CollectionReference caregivers =
-    FirebaseFirestore.instance.collection('caregiver-info');
+  Stream<firestore.QuerySnapshot> _getFilteredQuery() {
+    firestore.CollectionReference caregivers =
+    firestore.FirebaseFirestore.instance.collection('caregiver-info');
     if (selectedFilter == 'recommended*') {
       return caregivers
           .orderBy('rating', descending: true)
@@ -134,10 +301,12 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                         data['verified'] == true
                             ? SizedBox(height: 10)
                             : SizedBox(height: 30),
-                        Image.asset(
+                        SizedBox(
+                            width: 30)
+                        /*Image.asset(
                           ConstanceData.h12,
                           height: 30,
-                        ),
+                        ),*/
                       ],
                     ),
                     SizedBox(width: 30),
@@ -200,8 +369,8 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                             ),
                             SizedBox(width: 5),
                             Text(
-                              data['userInfo']['address'].length > 45
-                                  ? "${data['userInfo']['address'].substring(0, 45)}..."
+                              data['userInfo']['address'].length > 35
+                                  ? "${data['userInfo']['address'].substring(0, 35)}..."
                                   : data['userInfo']['address'],
                               style: Theme.of(context)
                                   .textTheme
@@ -248,8 +417,8 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                           ],
                         ),
                         SizedBox(height: 10),
-                        StreamBuilder<QuerySnapshot>(
-                          stream: FirebaseFirestore.instance
+                        StreamBuilder<firestore.QuerySnapshot>(
+                          stream: firestore.FirebaseFirestore.instance
                               .collection('user_feedback')
                               .where('caregiver_uid', isEqualTo: userId)
                               .orderBy('created_at', descending: true)
@@ -348,7 +517,7 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
               ],
             ),
             FutureBuilder(
-              future: FirebaseFirestore.instance.collection('favourites').where(
+              future: firestore.FirebaseFirestore.instance.collection('favourites').where(
                   'favourite',
                   isEqualTo: {'uid': userUid, 'caregiver_uid': userId}).get(),
               builder: (context, snapshot) {
@@ -364,20 +533,20 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                           if (isFavourite) {
                             if (snapshot.data!.docs.isNotEmpty) {
                               var docId = snapshot.data!.docs.first.id;
-                              await FirebaseFirestore.instance
+                              await firestore.FirebaseFirestore.instance
                                   .collection('favourites')
                                   .doc(docId)
                                   .delete();
                             }
                           } else {
-                            await FirebaseFirestore.instance
+                            await firestore.FirebaseFirestore.instance
                                 .collection('favourites')
                                 .add({
                               'favourite': {
                                 'uid': userUid,
                                 'caregiver_uid': userId
                               },
-                              'created_at': FieldValue.serverTimestamp(),
+                              'created_at': firestore.FieldValue.serverTimestamp(),
                             });
                           }
                           setState(() {
@@ -441,12 +610,6 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                           ),
                         ),
 
-                        /*Image.asset(
-                  AppTheme.isLightTheme
-                      ? ConstanceData.b41
-                      : ConstanceData.db41,
-                  height: 40,
-                ),*/
                       ],
                     )
                                 : SizedBox(),
@@ -472,81 +635,24 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                             SizedBox(
                               height: 20,
                             ),
-                            /*Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
-                              children: [
-                                GestureDetector(
-                                  onTap: () {
-                                    setState(() {
-                                      selectedFilter = 'recommended';
-                                    });
-                                  },
-                                  child: Text(
-                                    "Recommended",
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .displayLarge!
-                                        .copyWith(
-                                          fontSize: 12,
-                                          color: selectedFilter == 'recommended'
-                                              ? Theme.of(context).primaryColor
-                                              : Theme.of(context).disabledColor,
-                                        ),
-                                  ),
-                                ),
-                                GestureDetector(
-                                  onTap: () {
-                                    setState(() {
-                                      selectedFilter = 'nearby';
-                                    });
-                                  },
-                                  child: Text(
-                                    "Nearby",
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .displayLarge!
-                                        .copyWith(
-                                          fontSize: 12,
-                                          color: selectedFilter == 'nearby'
-                                              ? Theme.of(context).primaryColor
-                                              : Theme.of(context).disabledColor,
-                                        ),
-                                  ),
-                                ),
-                              ],
-                            ),*/
-                            /*SizedBox(
-                              height: 5,
-                            ),
-                            Row(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 80),
-                                  child: Container(
-                                    height: 2,
-                                    width: 40,
-                                    color: Theme.of(context).primaryColor,
-                                  ),
-                                )
-                              ],
-                            ),*/
+
                             SizedBox(
                               height: 30,
                             ),
                             // Caregiver List
                             Expanded(
-                              child: StreamBuilder<QuerySnapshot>(
+                              child: StreamBuilder<firestore.QuerySnapshot>(
                                 stream: _getFilteredQuery(),
                                 builder: (context, snapshot) {
 
                                   var caregivers;
                                   if (snapshot.connectionState ==
                                       ConnectionState.waiting && !snapshot.hasData) {
-                                    return Center(
+                                    return _buildSkeletonList();/*Center(
                                       child: CircularProgressIndicator(
                                         valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
                                       ),
-                                    );
+                                    );*/
                                   }
                                   if (!snapshot.hasData ||
                                       snapshot.data!.docs.isEmpty) {
@@ -562,15 +668,30 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                                   }else{
                                      caregivers = snapshot.data!.docs;
                                   }
-
-
-
-
+                                  final displayedCaregivers = caregivers.take(_visibleCount).toList();
+                                  final hasMore = caregivers.length > displayedCaregivers.length;
 
                                   return ListView.builder(
                                     padding: EdgeInsets.zero,
-                                    itemCount: caregivers.length,
+                                    itemCount: hasMore ? displayedCaregivers.length + 1 : displayedCaregivers.length,
                                     itemBuilder: (context, index) {
+                                      if (index >= displayedCaregivers.length) {
+                                        return Padding(
+                                          padding: EdgeInsets.symmetric(vertical: 16.0),
+                                          child: Center(
+                                            child: ElevatedButton(
+                                              onPressed: _loadMore,
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: Colors.blue,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(20),
+                                                ),
+                                              ),
+                                              child: Text('Load More'),
+                                            ),
+                                          ),
+                                        );
+                                      }
                                       var data = caregivers[index].data()
                                           as Map<String, dynamic>;
                                       String userId = caregivers[index].id;
@@ -581,7 +702,8 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                                         alignment: Alignment.topLeft,
                                         children: [
                                           Padding(
-                                              padding: const EdgeInsets.all(18),
+                                              padding: const EdgeInsets.only(
+                                          left:0.0, top: 15.0, right: 0.0, bottom: 15.0),
                                               child: GestureDetector(
                                                 onTap: () {
                                                   Navigator.push(
@@ -597,26 +719,26 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                                                 child: _buildCaregiverCard(
                                                     data, userId, userUid),
                                               )),
-                                          StreamBuilder<DatabaseEvent>(
-                                            stream: FirebaseDatabase.instance
+                                          StreamBuilder<rtdb.DatabaseEvent>(
+                                            stream: rtdb.FirebaseDatabase.instance
                                                 .ref("users/$userId/status")
                                                 .onValue,
                                             builder: (context, statusSnap) {
                                               final isOnline = statusSnap.hasData &&
                                                   statusSnap.data?.snapshot.value == "online";
 
-                                              return FutureBuilder<DocumentSnapshot>(
-                                                future: FirebaseFirestore.instance
+                                              return FutureBuilder<firestore.DocumentSnapshot>(
+                                                future: firestore.FirebaseFirestore.instance
                                                     .collection('Users')
                                                     .doc(userId)
                                                     .get(),
                                                 builder: (context, userSnap) {
                                                   // Default to your h10 asset
                                                   ImageProvider imageProvider = AssetImage(ConstanceData.h10);
-
+                                                  String? profileUrl;
                                                   if (userSnap.hasData && userSnap.data!.exists) {
                                                     final data = userSnap.data!.data() as Map<String, dynamic>;
-                                                    final profileUrl = data['profileImageUrl'] as String?;
+                                                    profileUrl = data['profileImageUrl'];
                                                     if (profileUrl != null && profileUrl.isNotEmpty) {
                                                       imageProvider = NetworkImage(profileUrl);
                                                     }
@@ -626,9 +748,36 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
                                                     alignment: Alignment.bottomRight,
                                                     children: [
                                                       // Circular avatar for the profile image
-                                                      CircleAvatar(
-                                                        radius: 35,
-                                                        backgroundImage: imageProvider,
+                                                      ClipOval(
+                                                        child: profileUrl != null && profileUrl.isNotEmpty
+                                                            ? CachedNetworkImage(
+                                                          imageUrl: profileUrl,
+                                                          width: 70,
+                                                          height: 70,
+                                                          fit: BoxFit.cover,
+                                                          placeholder: (context, url) => Shimmer.fromColors(
+                                                            baseColor: Colors.grey[300]!,
+                                                            highlightColor: Colors.grey[100]!,
+                                                            child: Container(
+                                                              width: 70,
+                                                              height: 70,
+                                                              color: Colors.grey[300],
+                                                            ),
+                                                          ),
+                                                          errorWidget: (context, url, error) =>
+                                                              Image.asset(
+                                                                ConstanceData.h10,
+                                                                width: 70,
+                                                                height: 70,
+                                                                fit: BoxFit.cover,
+                                                              ),
+                                                        )
+                                                            : Image.asset(
+                                                          ConstanceData.h10,
+                                                          width: 70,
+                                                          height: 70,
+                                                          fit: BoxFit.cover,
+                                                        ),
                                                       ),
 
                                                       // Online status badge
@@ -739,274 +888,471 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
     });
   }
 
-  void _showFilterPopup(BuildContext context, Function(List<QueryDocumentSnapshot>, String) onFilterApplied) {
+  void _showFilterPopup(
+      BuildContext context,
+      Function(List<firestore.QueryDocumentSnapshot>, String) onFilterApplied,
+      ) {
     TimeOfDay? selectedStartTime;
     TimeOfDay? selectedEndTime;
-    double selectedRating = 3.0;
+    double selectedRating = 1.0;
     String selectedLocation = "Anywhere";
 
     showModalBottomSheet(
       context: context,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
-      ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return Padding(
-              padding: EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    "Select Filter",
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  Divider(),
-
-
-                  ListTile(
-                    leading: Icon(Icons.access_time, color: Colors.blue),
-                    title: Text(selectedStartTime == null
-                        ? "Select Start Time"
-                        : "Start Time: ${selectedStartTime!.format(context)}"),
-                    onTap: () async {
-                      TimeOfDay? pickedTime = await showTimePicker(
-                        context: context,
-                        initialTime: selectedStartTime ?? TimeOfDay.now(),
-                        builder: (BuildContext context, Widget? child) {
-                          return Theme(
-                            data: ThemeData.light().copyWith(
-                              colorScheme: const ColorScheme.light(
-                                primary: Colors.lightBlue, // Button color
-                                onPrimary: Colors.white, // Text color on button
-                                surface: Colors.white70, // Background color for dialog
-                              ),
-                              timePickerTheme: TimePickerThemeData(
-                                dialBackgroundColor: Colors.lightBlue.shade50,
-                                hourMinuteTextColor: WidgetStateColor.resolveWith((states) =>
-                                states.contains(MaterialState.selected)
-                                    ? Colors.black // Selected time color
-                                    : Colors.black),
-                              ),
-                            ),
-                            child: child!,
-                          );
-                        },
-                      );
-
-                      if (pickedTime != null) {
-                        setState(() {
-                          selectedStartTime = pickedTime;
-                        });
-                      }
-                    },
-                  ),
-
-// End Time Picker
-                  ListTile(
-                    leading: Icon(Icons.timer_off, color: Colors.blue),
-                    title: Text(selectedEndTime == null
-                        ? "Select End Time"
-                        : "End Time: ${selectedEndTime!.format(context)}"),
-                    onTap: () async {
-                      TimeOfDay? pickedTime = await showTimePicker(
-                        context: context,
-                        initialTime: selectedEndTime ?? TimeOfDay.now(),
-                        builder: (BuildContext context, Widget? child) {
-                          return Theme(
-                            data: ThemeData.light().copyWith(
-                              colorScheme: const ColorScheme.light(
-                                primary: Colors.lightBlue, // Button color
-                                onPrimary: Colors.white, // Text color on button
-                                surface: Colors.white70, // Background color for dialog
-                              ),
-                              timePickerTheme: TimePickerThemeData(
-                                dialBackgroundColor: Colors.lightBlue.shade50,
-                                hourMinuteTextColor: WidgetStateColor.resolveWith((states) =>
-                                states.contains(MaterialState.selected)
-                                    ? Colors.black // Selected time color
-                                    : Colors.black),
-                              ),
-                            ),
-                            child: child!,
-                          );
-                        },
-                      );
-
-                      if (pickedTime != null) {
-                        setState(() {
-                          selectedEndTime = pickedTime;
-                        });
-                      }
-                    },
-                  ),
-                  ListTile(
-                    leading: Icon(Icons.location_on, color: Colors.blue),
-                    title: Text(
-                      "Location Preference: $selectedLocation",
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: DropdownMenu<String>(
-                      width: MediaQuery.of(context).size.width - 30,
-                      initialSelection: selectedLocation,
-                      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                      dropdownMenuEntries: const [
-                        DropdownMenuEntry(value: "Within City", label: 'Within City'),
-                        DropdownMenuEntry(value: "Nearby", label: 'Nearby'),
-                        DropdownMenuEntry(value: "Anywhere", label: 'Anywhere'),
-                      ],
-                      onSelected: (value) {
-                        if (value != null) {
-                          setState(() {
-                            selectedLocation = value;
-                          });
-                        }
-                      },
-                    ),
-                  ),
-
-                  // Rating Filter
-                  ListTile(
-                    leading: Icon(Icons.star, color: Colors.blue),
-                    title: Text(
-                      "Minimum Rating: ${selectedRating.toStringAsFixed(1)}",
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: DropdownMenu<double>(
-                      width: MediaQuery.of(context).size.width - 30,
-                      initialSelection: selectedRating,
-                      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                      dropdownMenuEntries: [
-                        DropdownMenuEntry(value: 1.0, label: '1.0'),
-                        DropdownMenuEntry(value: 2.0, label: '2.0'),
-                        DropdownMenuEntry(value: 3.0, label: '3.0'),
-                        DropdownMenuEntry(value: 4.0, label: '4.0'),
-                        DropdownMenuEntry(value: 5.0, label: '5.0'),
-                      ],
-                      onSelected: (value) {
-                        if (value != null) {
-                          setState(() {
-                            selectedRating = value;
-                          });
-                        }
-                      },
-                    ),
-                  ),
-
-
-                  SizedBox(height: 10),
-                  InkWell(
-                    onTap: () {
-                      if (selectedStartTime != null && selectedEndTime != null) {
-                        getFilteredCaregivers(
-                          selectedStartTime!,
-                          selectedEndTime!,
-                          selectedRating,
-                          selectedLocation,
-                        ).then((caregivers) {
-                          onFilterApplied(caregivers, 'search'); // Update parent state
-                          Navigator.pop(context);
-                        });
-                      } else {
-                        showTopSnackBar(context, "Please select a valid start and end time.");
-
-                      }
-
-
-                      //Navigator.pop(context);
-                    },
-                    child: Container(
-                      height: 40,
-                      width: 130,
-                      decoration: BoxDecoration(
-                          color: Theme.of(context).primaryColor,
-                          borderRadius:
-                          BorderRadius.all(Radius.circular(15))),
-                      child: Center(
-                        child: Text("Apply Filter",
-                            style: Theme.of(context)
-                                .textTheme
-                                .displayLarge!
-                                .copyWith(
-                              fontSize: 12,
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            )),
+      ), // <-- fixed: comma here
+      isScrollControlled:
+      true, // optional: allows the bottom sheet to expand if content is larger or keyboard appears
+      builder: (BuildContext context) {
+        return Padding(
+          // When using isScrollControlled: true, wrap with SafeArea + SingleChildScrollView
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              return SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        "Select Filter",
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                  ),
+                      const Divider(),
 
-                ],
-              ),
-            );
-          },
+                      // Start Time Picker
+                      ListTile(
+                        leading: Icon(Icons.access_time, color: Colors.blue),
+                        title: Text(
+                          selectedStartTime == null
+                              ? "Select Start Time"
+                              : "Start Time: ${_formatTime12(selectedStartTime!)}",
+                        ),
+                        onTap: () async {
+                          TimeOfDay? pickedTime = await _selectHour12(
+                            context,
+                            selectedStartTime ?? const TimeOfDay(hour: 9, minute: 0),
+                          );
+                          if (pickedTime != null) {
+                            setState(() {
+                              selectedStartTime = pickedTime;
+                              // Optionally: if endTime exists and is before startTime, reset it
+                              if (selectedEndTime != null &&
+                                  _timeOfDayToMinutes(pickedTime) >=
+                                      _timeOfDayToMinutes(selectedEndTime!)) {
+                                selectedEndTime = null;
+                              }
+                            });
+                          }
+                        },
+                      ),
+
+                      // End Time Picker
+                      ListTile(
+                        leading: Icon(Icons.timer_off, color: Colors.blue),
+                        title: Text(
+                          selectedEndTime == null
+                              ? "Select End Time"
+                              : "End Time: ${_formatTime12(selectedEndTime!)}",
+                        ),
+                        onTap: () async {
+                          TimeOfDay? pickedTime = await _selectHour12(
+                            context,
+                            selectedEndTime ?? const TimeOfDay(hour: 17, minute: 0),
+                          );
+                          if (pickedTime != null) {
+                            setState(() {
+                              // Optionally: ensure pickedTime is after selectedStartTime
+                              if (selectedStartTime != null &&
+                                  _timeOfDayToMinutes(pickedTime) <=
+                                      _timeOfDayToMinutes(selectedStartTime!)) {
+                                // show some message or ignore, here we just reset end time
+                                // You could also show a SnackBar saying “End time must be after start time”
+                                selectedEndTime = null;
+                                // Example: show a SnackBar:
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                        "End time must be after the start time."),
+                                  ),
+                                );
+                              } else {
+                                selectedEndTime = pickedTime;
+                              }
+                            });
+                          }
+                        },
+                      ),
+
+                      // Location Preference
+                      ListTile(
+                        leading: Icon(Icons.location_on, color: Colors.blue),
+                        title: Text(
+                          "Location Preference:",
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        subtitle: DropdownMenu<String>(
+                          width: MediaQuery.of(context).size.width - 30,
+                          initialSelection: selectedLocation,
+                          textStyle: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.bold),
+                          dropdownMenuEntries: const [
+                            DropdownMenuEntry(
+                                value: "Within City", label: 'Within City'),
+                            DropdownMenuEntry(value: "Nearby", label: 'Nearby'),
+                            DropdownMenuEntry(value: "Anywhere", label: 'Anywhere'),
+                          ],
+                          onSelected: (value) {
+                            if (value != null) {
+                              setState(() {
+                                selectedLocation = value;
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      // Display current selection below title if desired:
+                      if (selectedLocation.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4.0),
+                          child: Text(
+                            "Selected: $selectedLocation",
+                            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          ),
+                        ),
+
+                      // Rating Filter
+                      ListTile(
+                        leading: Icon(Icons.star, color: Colors.blue),
+                        title: Text(
+                          "Minimum Rating: ${selectedRating.toStringAsFixed(1)}",
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: DropdownMenu<double>(
+                          width: MediaQuery.of(context).size.width - 30,
+                          initialSelection: selectedRating,
+                          textStyle: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.bold),
+                          dropdownMenuEntries: const [
+                            DropdownMenuEntry(value: 1.0, label: '1.0'),
+                            DropdownMenuEntry(value: 2.0, label: '2.0'),
+                            DropdownMenuEntry(value: 3.0, label: '3.0'),
+                            DropdownMenuEntry(value: 4.0, label: '4.0'),
+                            DropdownMenuEntry(value: 5.0, label: '5.0'),
+                          ],
+                          onSelected: (value) {
+                            if (value != null) {
+                              setState(() {
+                                selectedRating = value;
+                              });
+                            }
+                          },
+                        ),
+                      ),
+
+                      const SizedBox(height: 10),
+
+                      // Apply Filter Button
+                      InkWell(
+                        onTap: () {
+                          if (selectedStartTime != null &&
+                              selectedEndTime != null) {
+                            // Optionally: final check that end > start
+                            if (_timeOfDayToMinutes(selectedEndTime!) <=
+                                _timeOfDayToMinutes(selectedStartTime!)) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      "End time must be after the start time."),
+                                ),
+                              );
+                              return;
+                            }
+                            getFilteredCaregivers(
+                              selectedStartTime!,
+                              selectedEndTime!,
+                              selectedRating,
+                              selectedLocation,
+                            ).then((caregivers) {
+                              onFilterApplied(caregivers, 'search');
+                              Navigator.pop(context);
+                            }).catchError((error) {
+                              // handle error from getFilteredCaregivers
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content:
+                                  Text("Error applying filter: $error"),
+                                ),
+                              );
+                            });
+                          } else {
+                            // showTopSnackBar: check correct usage in your project
+                            // If you use a third-party top snackbar, ensure correct call signature.
+                            // Here I use ScaffoldMessenger as a simpler built-in fallback:
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                    "Please select both a valid start and end time."),
+                              ),
+                            );
+                          }
+                        },
+                        child: Container(
+                          height: 40,
+                          width: 130,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).primaryColor,
+                            borderRadius:
+                            BorderRadius.all(Radius.circular(15)),
+                          ),
+                          child: Center(
+                            child: Text(
+                              "Apply Filter",
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelLarge
+                                  ?.copyWith(
+                                fontSize: 14,
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
         );
       },
     );
   }
 
+  /// Helper: convert TimeOfDay to total minutes since midnight, for comparison.
+  int _timeOfDayToMinutes(TimeOfDay t) => t.hour * 60 + t.minute;
 
 
+
+  Widget _buildSkeletonList() {
+    return ListView.builder(
+      padding: EdgeInsets.zero,
+      itemCount: 3, // Show 3 skeleton cards
+      itemBuilder: (context, index) {
+        return Padding(
+          padding: const EdgeInsets.only(left:0.0, top: 15.0, right: 0.0, bottom: 15.0),
+          child: Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Stack(
+              alignment: Alignment.topLeft,
+              children: [
+                // Card background
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.all(Radius.circular(15)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(15.0),
+                    child: Stack(
+                      alignment: Alignment.topRight,
+                      children: [
+                        Column(
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.start,
+                              children: [
+                                Column(
+                                  children: [
+                                    // Verified badge skeleton
+                                    Container(
+                                      width: 30,
+                                      height: 30,
+                                      color: Colors.grey,
+                                    ),
+                                    SizedBox(height: 10),
+                                    // Experience icon skeleton
+                                    Container(
+                                      width: 30,
+                                      height: 30,
+                                      color: Colors.grey,
+                                    ),
+                                  ],
+                                ),
+                                SizedBox(width: 30),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      // Name skeleton
+                                      Container(
+                                        width: double.infinity,
+                                        height: 16,
+                                        color: Colors.grey,
+                                      ),
+                                      SizedBox(height: 10),
+                                      // Preference skeleton
+                                      Container(
+                                        width: 120,
+                                        height: 14,
+                                        color: Colors.grey,
+                                      ),
+                                      SizedBox(height: 10),
+                                      // Address skeleton
+                                      Container(
+                                        width: double.infinity,
+                                        height: 14,
+                                        color: Colors.grey,
+                                      ),
+                                      SizedBox(height: 10),
+                                      // Working hours skeleton
+                                      Container(
+                                        width: 180,
+                                        height: 14,
+                                        color: Colors.grey,
+                                      ),
+                                      SizedBox(height: 10),
+                                      // Rating skeleton
+                                      Container(
+                                        width: 100,
+                                        height: 14,
+                                        color: Colors.grey,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        // Favorite icon skeleton
+                        Container(
+                          width: 20,
+                          height: 20,
+                          color: Colors.grey,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Profile image skeleton
+                Container(
+                  width: 70,
+                  height: 70,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.grey,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
   Future<List<String>> getTopRatedCaregivers(double minRating) async {
-    QuerySnapshot userFeedBackSnapshot = await FirebaseFirestore.instance
+    // 1. Query feedback with rating >= minRating
+    firestore.QuerySnapshot userFeedbackSnapshot = await firestore.FirebaseFirestore.instance
         .collection('user_feedback')
         .where('rating', isGreaterThanOrEqualTo: minRating)
         .get();
-    //print(userFeedBackSnapshot);
-    //print("We are here ...");
 
-    List<String> caregiverIds = userFeedBackSnapshot.docs
+    // 2. Extract caregiver IDs from feedback documents, deduplicating via Set
+    final Set<String> caregiverIdSet = userFeedbackSnapshot.docs
         .map((doc) => doc['caregiver_uid'] as String)
-        .toList();
-    //print(caregiverIds);
-    return caregiverIds;
-  }
+        .toSet();
+    // 3. If none found AND minRating == 1.0, return all caregivers
+    if (caregiverIdSet.isEmpty && minRating == 1.0) {
+      // Fetch all ACTIVE caregivers only
+      firestore.QuerySnapshot allCaregiversSnapshot =
+      await firestore.FirebaseFirestore.instance
+          .collection('caregiver-info')
+          .where('active', isEqualTo: true)
+          .get();
 
+      final List<String> allCaregiverIds = allCaregiversSnapshot.docs
+          .map((doc) => doc.id)
+          .toList();
 
-  Future<List<QueryDocumentSnapshot>> getFilteredCaregivers(
-      TimeOfDay startTime, TimeOfDay endTime, double minRating, String selectedLocation) async {
-    List<String> topRatedCaregivers = await getTopRatedCaregivers(minRating);
-
-    // Debugging output
-    //print("Top Rated Caregivers: $topRatedCaregivers");
-
-    if (topRatedCaregivers.isEmpty) {
-      //print("No top-rated caregivers found.");
-      return [];  // Avoid querying Firestore with an empty whereIn list
+      return allCaregiverIds;
     }
 
-    // Convert TimeOfDay to string format "HH:MM"
-    String formattedStartTime = "${startTime.hour}:${startTime.minute}";
-    String formattedEndTime = "${endTime.hour}:${endTime.minute}";
+    // 4. Otherwise, return the (possibly empty) list from feedback
+    return caregiverIdSet.toList();
+  }
 
-    QuerySnapshot snapshot = await FirebaseFirestore.instance
-        .collection('caregiver-info')
-        .where("availabilityData.locationPreferences", isEqualTo: selectedLocation)
-        .where(FieldPath.documentId, whereIn: topRatedCaregivers) // Ensure list is non-empty
-        .get();
 
-    // Filter caregivers based on working hours
-    List<QueryDocumentSnapshot> filteredDocs = snapshot.docs.where((doc) {
-      Map<String, dynamic> workingHours = doc['availabilityData']['workingHours'];
-      String docStartTime = workingHours['start_time'];  // e.g., "9:0"
-      String docEndTime = workingHours['end_time'];  // e.g., "17:0"
 
-      // Convert Firestore time to comparable integer values (minutes since midnight)
-      int docStartMinutes = _convertTimeStringToMinutes(docStartTime);
-      int docEndMinutes = _convertTimeStringToMinutes(docEndTime);
-      int filterStartMinutes = _convertTimeStringToMinutes(formattedStartTime);
-      int filterEndMinutes = _convertTimeStringToMinutes(formattedEndTime);
 
-      // Ensure caregiver is available within the requested time range
-      //print("Start min: ${docStartMinutes}, filterMin ${filterStartMinutes}");
-      //print("Start min: ${docEndMinutes}, filterMin ${filterEndMinutes}");
 
-      return (docStartMinutes <= filterStartMinutes) && (docEndMinutes >= filterEndMinutes);
+  Future<List<firestore.QueryDocumentSnapshot>> getFilteredCaregivers(
+      TimeOfDay startTime,
+      TimeOfDay endTime,
+      double minRating,
+      String selectedLocation,
+      ) async {
+    List<String> topRatedCaregivers = await getTopRatedCaregivers(minRating);
+    if (topRatedCaregivers.isEmpty) {
+      return [];
+    }
+
+    String formattedStartTime =
+        "${startTime.hour}:${startTime.minute.toString().padLeft(2, '0')}";
+    String formattedEndTime =
+        "${endTime.hour}:${endTime.minute.toString().padLeft(2, '0')}";
+
+    // Build Firestore query using the firestore prefix:
+    firestore.CollectionReference caregiversRef =
+    firestore.FirebaseFirestore.instance.collection('caregiver-info');
+
+    firestore.Query query = caregiversRef
+        .where(firestore.FieldPath.documentId, whereIn: topRatedCaregivers);
+
+    if (selectedLocation != "Anywhere") {
+      query = query.where(
+          "availabilityData.locationPreferences", isEqualTo: selectedLocation);
+    }
+
+    firestore.QuerySnapshot snapshot = await query.get();
+
+    List<firestore.QueryDocumentSnapshot> filteredDocs = snapshot.docs.where((doc) {
+      final data = doc.data() as Map<String, dynamic>;
+      if (data['availabilityData'] == null) return false;
+
+      final Map<String, dynamic> workingHours =
+      data['availabilityData']['workingHours'] as Map<String, dynamic>;
+
+      // Extract hours from stored time strings
+      int docStartHour = int.parse(workingHours['start_time'].split(':')[0]);
+      int docEndHour = int.parse(workingHours['end_time'].split(':')[0]);
+
+      // Convert selected times to 24-hour format hours
+      int filterStartHour = startTime.hour;
+      int filterEndHour = endTime.hour;
+      // Check if caregiver's availability covers the requested time range
+      return (docStartHour <= filterStartHour) && (docEndHour >= filterEndHour);
     }).toList();
-
     return filteredDocs;
   }
+
 
 
 // Helper function to convert "HH:MM" string to minutes since midnight

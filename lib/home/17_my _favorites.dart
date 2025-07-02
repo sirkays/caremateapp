@@ -221,10 +221,12 @@ class _MyFavoritesScreenState extends State<MyFavoritesScreen> {
                                                                   height: 10)
                                                               : SizedBox(
                                                                   height: 30),
-                                                          Image.asset(
+                                                          SizedBox(
+                                                              width: 30),
+                                                          /*Image.asset(
                                                             ConstanceData.h12,
                                                             height: 30,
-                                                          ),
+                                                          ),*/
                                                         ],
                                                       ),
                                                       SizedBox(width: 30),

@@ -1,5 +1,6 @@
-// ignore_for_file: annotate_overrides, prefer_const_constructors, unnecessary_new, prefer_const_literals_to_create_immutables
-
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
 import 'package:caremate/More/85_more_my_post.dart';
@@ -14,7 +15,6 @@ import 'package:caremate/main.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../Splash/onboarding.dart';
@@ -30,44 +30,42 @@ class MoreScreen extends StatefulWidget {
 
 class _MoreScreenState extends State<MoreScreen> with TickerProviderStateMixin {
   bool isdark = false;
-
   late AnimationController _animationController;
   late ScrollController controller;
   bool isLoadingSliderDetail = false;
   var sliderImageHieght = 0.0;
   String? _profileImageUrl;
-
   String _username = "";
   String _email = "";
+  String? _userType;
+  bool _isLoadingUserType = true;
+
+  // Cache for profile image
+  static String? _cachedProfileImageUrl;
 
   void initState() {
     _getUserDetail();
     _loadProfileImage();
-
-    _animationController =
-        AnimationController(duration: Duration(milliseconds: 0), vsync: this);
+    _animationController = AnimationController(duration: Duration(milliseconds: 0), vsync: this);
     widget.animationController.forward();
     controller = ScrollController(initialScrollOffset: 0.0);
 
     controller.addListener(() {
-      // ignore: unnecessary_null_comparison
       if (context != null) {
         if (controller.offset < 0) {
           _animationController.animateTo(0.0);
-        } else if (controller.offset > 0.0 &&
-            controller.offset < sliderImageHieght) {
+        } else if (controller.offset > 0.0 && controller.offset < sliderImageHieght) {
           if (controller.offset < ((sliderImageHieght / 1.5))) {
-            _animationController
-                .animateTo((controller.offset / sliderImageHieght));
+            _animationController.animateTo((controller.offset / sliderImageHieght));
           } else {
-            _animationController
-                .animateTo((sliderImageHieght / 1.5) / sliderImageHieght);
+            _animationController.animateTo((sliderImageHieght / 1.5) / sliderImageHieght);
           }
         }
       }
     });
     loadingSliderDetail();
     super.initState();
+    _fetchUserType();
   }
 
   Future<void> _launchURL(String link) async {
@@ -78,14 +76,25 @@ class _MoreScreenState extends State<MoreScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _loadProfileImage() async {
+    // Use cached image if available
+    if (_cachedProfileImageUrl != null) {
+      setState(() {
+        _profileImageUrl = _cachedProfileImageUrl;
+      });
+      return;
+    }
+
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+
     final doc = await FirebaseFirestore.instance
         .collection('Users')
         .doc(user.uid)
         .get();
+
     setState(() {
       _profileImageUrl = (doc.data()?['profileImageUrl'] as String?) ?? null;
+      _cachedProfileImageUrl = _profileImageUrl; // Update cache
     });
   }
 
@@ -97,6 +106,23 @@ class _MoreScreenState extends State<MoreScreen> with TickerProviderStateMixin {
     setState(() {
       isLoadingSliderDetail = false;
     });
+  }
+
+  Future<void> _fetchUserType() async {
+    User? user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    DocumentSnapshot doc = await FirebaseFirestore.instance
+        .collection('Users')
+        .doc(user.uid)
+        .get();
+
+    if (mounted) {
+      setState(() {
+        _userType = doc.get('userType') as String?;
+        _isLoadingUserType = false;
+      });
+    }
   }
 
   Future<void> _getUserDetail() async {
@@ -113,19 +139,12 @@ class _MoreScreenState extends State<MoreScreen> with TickerProviderStateMixin {
   }
 
   void logout() async {
-    // 1. Sign out from your auth service
     final auth = AuthService();
     await auth.signOut();
 
-    // 2. Open your Hive box (if not already open)
     var box = await Hive.openBox('userBox');
-
-    // 3. Delete just the 'userType' key
     await box.delete('userType');
-    // → or, to clear the entire box:
-    // await box.clear();
 
-    // 4. Navigate back to onboarding (or login) screen
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => OnBoardingScreen()),
@@ -139,303 +158,217 @@ class _MoreScreenState extends State<MoreScreen> with TickerProviderStateMixin {
       animation: widget.animationController,
       builder: (BuildContext context, Widget? child) {
         return FadeTransition(
-            opacity: widget.animationController,
-            child: Transform(
-                transform: new Matrix4.translationValues(
-                  0.0,
-                  40 * (1.0 - widget.animationController.value),
-                  0.0,
+          opacity: widget.animationController,
+          child: Transform(
+            transform: Matrix4.translationValues(
+              0.0,
+              40 * (1.0 - widget.animationController.value),
+              0.0,
+            ),
+            child: Scaffold(
+              body: Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  top: MediaQuery.of(context).padding.top + 30,
+                  bottom: MediaQuery.of(context).padding.bottom,
                 ),
-                child: Scaffold(
-                  body: Padding(
-                    padding: EdgeInsets.only(
-                        left: 16,
-                        right: 16,
-                        top: MediaQuery.of(context).padding.top + 30,
-                        bottom: MediaQuery.of(context).padding.bottom),
-                    child: Column(
-                      children: [
-                        InkWell(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => MoreMyProfileScreen(),
-                              ),
-                            );
-                          },
-                          child: Row(
+                child: Column(
+                  children: [
+                    InkWell(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => MoreMyProfileScreen(),
+                          ),
+                        );
+                      },
+                      child: Row(
+                        children: [
+                          // Optimized profile image with caching and shimmer
+                          _buildProfileAvatar(),
+                          SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              CircleAvatar(
-                                radius: 40,
-                                backgroundImage: _profileImageUrl != null
-                                    ? NetworkImage(_profileImageUrl!)
-                                    : AssetImage(ConstanceData.b26)
-                                        as ImageProvider,
+                              Text(
+                                _username,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .displayLarge!
+                                    .copyWith(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                              SizedBox(
-                                width: 10,
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _username,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .displayLarge!
-                                        .copyWith(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold),
-                                  ),
-                                  SizedBox(
-                                    height: 5,
-                                  ),
-                                  Text(
-                                    _email,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .displayLarge!
-                                        .copyWith(
-                                            fontSize: 12,
-                                            color: Theme.of(context)
-                                                .disabledColor),
-                                  )
-                                ],
-                              ),
-                              Spacer(),
-                              Image.asset(
-                                AppTheme.isLightTheme
-                                    ? ConstanceData.b41
-                                    : ConstanceData.db41,
-                                height: 40,
+                              SizedBox(height: 5),
+                              Text(
+                                _email,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .displayLarge!
+                                    .copyWith(
+                                  fontSize: 12,
+                                  color: Theme.of(context).disabledColor,
+                                ),
                               )
                             ],
                           ),
-                        ),
-                        SizedBox(
-                          height: 40,
-                        ),
-                        Expanded(
-                          child: ListView(
-                            padding: EdgeInsets.zero,
-                            children: [
-                              Text(
-                                "My Details",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold),
-                              ),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => MoreMyPostScreen(),
-                                      ),
-                                    );
-                                  },
-                                  child:
-                                      com(ConstanceData.b42, "Active Request")),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              /*InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => MoreMyChildrenScreen(),
-                                      ),
-                                    );
-                                  },
-                                  child: com(ConstanceData.b43, "My Children")),
-                              SizedBox(
-                                height: 20,
-                              ),*/
-                              InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            MakePaymentScreen(),
-                                      ),
-                                    );
-                                  },
-                                  child:
-                                      com(ConstanceData.b44, "Subscriptions")),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => MyFavoritesScreen(),
-                                      ),
-                                    );
-                                  },
-                                  child: com(
-                                      ConstanceData.star_fav, "Favourites")),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              /*com(ConstanceData.b45, "Change the Care type"),
-                              SizedBox(
-                                height: 30,
-                              ),*/
-                              Text(
-                                "Application",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold),
-                              ),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              /*com(ConstanceData.b46, "Settings"),
-                              SizedBox(
-                                height: 20,
-                              ),*/
-                              InkWell(
-                                onTap: () {
-                                  _launchURL('https://caremateapp.com/#about');
-                                },
-                                child: com(
-                                    ConstanceData.caremate, "About Caremate"),
-                              ),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              InkWell(
-                                onTap: () {
-                                  _launchURL(
-                                      'https://caremateapp.com/#contact');
-                                },
-                                child: com(ConstanceData.b48, "Help & FAQ"),
-                              ),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              InkWell(
-                                onTap: () {
-                                  _launchURL(
-                                      'https://caremateapp.com/#privacy_policy');
-                                },
-                                child:
-                                    com(ConstanceData.b49, "Privacy & Policy"),
-                              ),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              Row(
-                                children: [
-                                  Image.asset(
-                                    ConstanceData.b50,
-                                    height: 40,
-                                  ),
-                                  SizedBox(
-                                    width: 10,
-                                  ),
-                                  Text(
-                                    "Switch to Dark Mode",
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .displayLarge!
-                                        .copyWith(
-                                          fontSize: 14,
-                                        ),
-                                  ),
-                                  Spacer(),
-                                  CupertinoSwitch(
-                                    value: isdark,
-                                    activeColor: Theme.of(context).primaryColor,
-                                    onChanged: (bool? value) async {
-                                      setState(() {
-                                        isdark = value!;
-                                      });
-
-                                      // Update theme in the app
-                                      if (isdark) {
-                                        MyApp.setCustomeTheme(context, 7);
-                                      } else {
-                                        MyApp.setCustomeTheme(context, 6);
-                                      }
-
-                                      // Get the current user
-                                      User? user =
-                                          FirebaseAuth.instance.currentUser;
-                                      if (user != null) {
-                                        // Save the theme preference in Firestore
-                                        await FirebaseFirestore.instance
-                                            .collection('Users')
-                                            .doc(user.uid)
-                                            .update({'darkMode': isdark});
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                              SizedBox(
-                                height: 20,
-                              ),
-                              /*InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            MoreInviteFriendScreen(),
-                                      ),
-                                    );
-                                  },
-                                  child: com(ConstanceData.b51,
-                                      "Refer Friend & Family")),*/
-                              SizedBox(
-                                height: 20,
-                              ),
-                              InkWell(
-                                onTap: () => logout(),
-                                child: Row(
-                                  children: [
-                                    Image.asset(
-                                      ConstanceData.b50,
-                                      height: 40,
-                                    ),
-                                    SizedBox(
-                                      width: 10,
-                                    ),
-                                    Text(
-                                      "Logout",
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .displayLarge!
-                                          .copyWith(
-                                            fontSize: 14,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                          Spacer(),
+                          Image.asset(
+                            AppTheme.isLightTheme
+                                ? ConstanceData.b41
+                                : ConstanceData.db41,
+                            height: 40,
+                          )
+                        ],
+                      ),
                     ),
-                  ),
-                )));
+                    SizedBox(height: 40),
+                    Expanded(
+                      child: ListView(
+                        padding: EdgeInsets.zero,
+                        children: [
+                          Text(
+                            "My Details",
+                            style: Theme.of(context)
+                                .textTheme
+                                .displayLarge!
+                                .copyWith(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(height: 20),
+                          InkWell(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => MoreMyPostScreen(),
+                                ),
+                              );
+                            },
+                            child: com(ConstanceData.b42, "Active Request"),
+                          ),
+                          if (!_isLoadingUserType && _userType == "hire") ...[
+                            SizedBox(height: 20),
+                            InkWell(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => MakePaymentScreen(),
+                                  ),
+                                );
+                              },
+                              child: com(ConstanceData.b44, "Subscriptions"),
+                            ),
+                            SizedBox(height: 20),
+                            InkWell(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => MyFavoritesScreen(),
+                                  ),
+                                );
+                              },
+                              child: com(ConstanceData.star_fav, "Favourites"),
+                            ),
+                          ],
+                          SizedBox(height: 20),
+                          Text(
+                            "Application",
+                            style: Theme.of(context)
+                                .textTheme
+                                .displayLarge!
+                                .copyWith(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(height: 20),
+                          InkWell(
+                            onTap: () {
+                              _launchURL('https://caremateapp.com/#about');
+                            },
+                            child: com(ConstanceData.caremate, "About Caremate"),
+                          ),
+                          SizedBox(height: 20),
+                          InkWell(
+                            onTap: () {
+                              _launchURL('https://caremateapp.com/#contact');
+                            },
+                            child: com(ConstanceData.b48, "Help & FAQ"),
+                          ),
+                          SizedBox(height: 20),
+                          InkWell(
+                            onTap: () {
+                              _launchURL('https://caremateapp.com/#privacy_policy');
+                            },
+                            child: com(ConstanceData.b49, "Privacy & Policy"),
+                          ),
+                          SizedBox(height: 20),
+                          InkWell(
+                            onTap: () => logout(),
+                            child: Row(
+                              children: [
+                                Image.asset(
+                                  ConstanceData.b50,
+                                  height: 40,
+                                ),
+                                SizedBox(width: 10),
+                                Text(
+                                  "Logout",
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displayLarge!
+                                      .copyWith(fontSize: 14),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
       },
+    );
+  }
+
+  Widget _buildProfileAvatar() {
+    return ClipOval(
+      child: SizedBox(
+        width: 80,
+        height: 80,
+        child: _profileImageUrl != null
+            ? CachedNetworkImage(
+          imageUrl: _profileImageUrl!,
+          fit: BoxFit.cover,
+          placeholder: (context, url) => Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Container(
+              color: Colors.grey[300],
+            ),
+          ),
+          errorWidget: (context, url, error) => Image.asset(
+            ConstanceData.b26,
+            fit: BoxFit.cover,
+          ),
+        )
+            : Image.asset(
+          ConstanceData.b26,
+          fit: BoxFit.cover,
+        ),
+      ),
     );
   }
 
@@ -446,14 +379,12 @@ class _MoreScreenState extends State<MoreScreen> with TickerProviderStateMixin {
           img,
           height: 40,
         ),
-        SizedBox(
-          width: 10,
-        ),
+        SizedBox(width: 10),
         Text(
           tex,
           style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                fontSize: 14,
-              ),
+            fontSize: 14,
+          ),
         ),
         Spacer(),
         Image.asset(

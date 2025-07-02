@@ -1,3 +1,6 @@
+import 'package:caremate/Constance/skeleton_chat.dart';
+import 'package:caremate/More/make_payment.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
@@ -23,8 +26,14 @@ class _MessagesScreenState extends State<MessagesScreen> with TickerProviderStat
   bool isLoadingSliderDetail = false;
   double sliderImageHeight = 0.0;
 
+
   final ChatService _chatService = ChatService();
   final AuthService _authService = AuthService();
+
+  // Cache for chat data
+  List<Map<String, dynamic>>? _cachedChatData;
+  bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -53,6 +62,62 @@ class _MessagesScreenState extends State<MessagesScreen> with TickerProviderStat
     });
 
     loadingSliderDetail();
+    _loadChatData();
+  }
+
+  Future<void> _loadChatData() async {
+    if (_cachedChatData != null) return;
+
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
+
+    try {
+      final user = _authService.getCurrentUser();
+      if (user == null) return;
+
+      final userDoc = await FirebaseFirestore.instance
+          .collection('Users')
+          .doc(user.uid)
+          .get();
+
+      if (!userDoc.exists) return;
+
+      final userData = userDoc.data() as Map<String, dynamic>;
+      final userType = userData['userType'] as String?;
+
+      // Skip subscription checks for giver users
+      if (userType != "giver") {
+        final Timestamp? expirationTimestamp = userData['userSubscriptionExpireDate'] as Timestamp?;
+        if (expirationTimestamp == null || expirationTimestamp.toDate().isBefore(DateTime.now())) {
+          setState(() {
+            _isLoading = false;
+          });
+          return;
+        }
+      }
+
+      final chatStream = _chatService.getUsersStream(user.uid);
+      final chatData = await chatStream.first;
+
+      setState(() {
+        _cachedChatData = chatData;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _hasError = true;
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _refreshChats() {
+    setState(() {
+      _cachedChatData = null;
+    });
+    _loadChatData();
   }
 
   @override
@@ -88,11 +153,26 @@ class _MessagesScreenState extends State<MessagesScreen> with TickerProviderStat
               0.0,
             ),
             child: Scaffold(
+              appBar: AppBar(
+                title: Text(
+                  "Messages",
+                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                centerTitle: true,
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.refresh),
+                    onPressed: _refreshChats,
+                  ),
+                ],
+              ),
               body: Padding(
                 padding: EdgeInsets.only(
                   left: 10,
                   right: 16,
-                  top: MediaQuery.of(context).padding.top + 20,
                   bottom: MediaQuery.of(context).padding.bottom,
                 ),
                 child: InkWell(
@@ -101,19 +181,7 @@ class _MessagesScreenState extends State<MessagesScreen> with TickerProviderStat
                   },
                   child: Column(
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            "Messages",
-                            style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 30),
+                      const SizedBox(height: 20),
                       MyTextFieald2(
                         controller: _searchController,
                         hintText: "Search message, name...",
@@ -128,7 +196,7 @@ class _MessagesScreenState extends State<MessagesScreen> with TickerProviderStat
                       ),
                       const SizedBox(height: 30),
                       Expanded(
-                        child: _buildUserList(_authService.getCurrentUser()),
+                        child: _buildChatList(),
                       ),
                     ],
                   ),
@@ -141,49 +209,49 @@ class _MessagesScreenState extends State<MessagesScreen> with TickerProviderStat
     );
   }
 
-  Widget _buildUserList(user) {
-    return StreamBuilder(
-      stream: _chatService.getUsersStream(user.uid),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Text("Error occurred");
-        }
-        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-          return const Text("");
-        }
+  Widget _buildChatList() {
+    if (_isLoading) {
+      return Container();
+      /*return ListView(
+        padding: EdgeInsets.zero,
+        children: List.generate(5, (index) => const SkeletonChatItem()),
+      );*/
+    }
 
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return _noChatsWidget("No Chats Available");
-        }
+    if (_hasError) {
+      return const Center(child: Text("Error loading chats"));
+    }
 
-        final filteredUsers = snapshot.data!.where((userData) {
-          final fullName = userData['fullName'].toString().toLowerCase();
-          final email = userData['email'].toString().toLowerCase();
-          return fullName.contains(_searchQuery) || email.contains(_searchQuery);
-        }).toList();
+    if (_cachedChatData == null || _cachedChatData!.isEmpty) {
+      return _noChatsWidget("No Chats Available");
+    }
 
-        if (filteredUsers.isEmpty) {
-          return _noChatsWidget("No Results Found");
-        }
+    final filteredUsers = _cachedChatData!.where((userData) {
+      final fullName = userData['fullName'].toString().toLowerCase();
+      final email = userData['email'].toString().toLowerCase();
+      return fullName.contains(_searchQuery) || email.contains(_searchQuery);
+    }).toList();
 
-        final items = filteredUsers.map<Widget>((userData) {
-          return Column(
-            children: [
-              _buildUserListItem(userData, context),
-              const SizedBox(height: 10),
-            ],
-          );
-        }).toList();
+    if (filteredUsers.isEmpty) {
+      return _noChatsWidget("No Results Found");
+    }
 
-        return ListView(
-          padding: EdgeInsets.zero,
-          children: items,
-        );
-      },
+    final items = filteredUsers.map<Widget>((userData) {
+      return Column(
+        children: [
+          _buildUserListItem(userData, context),
+          const SizedBox(height: 10),
+        ],
+      );
+    }).toList();
+
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: items,
     );
   }
 
-  Widget _noChatsWidget(String message) {
+  Widget _noChatsWidget(String message, {bool isAction = false}) {
     return Container(
       width: 300,
       height: 200,
@@ -208,6 +276,35 @@ class _MessagesScreenState extends State<MessagesScreen> with TickerProviderStat
               color: Colors.black54,
             ),
           ),
+          if (isAction)
+            InkWell(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MakePaymentScreen(),
+                  ),
+                );
+              },
+              child: Container(
+                height: 40,
+                width: 130,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).primaryColor,
+                  borderRadius: const BorderRadius.all(Radius.circular(15)),
+                ),
+                child: Center(
+                  child: Text(
+                    "Subscribe",
+                    style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                      fontSize: 12,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

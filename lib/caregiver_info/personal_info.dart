@@ -1,8 +1,11 @@
 import 'package:caremate/Widget/buttons.dart';
+import 'package:caremate/Widget/phonefields.dart';
 import 'package:caremate/Widget/textfields.dart';
 import 'package:caremate/caregiver_info/professional_detail.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
 
 class UserDetailsPage extends StatefulWidget {
@@ -40,19 +43,44 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
   }
 
   Future<void> _loadUserData() async {
-    var box = await Hive.openBox('userData_${currentUser?.uid}');
-    final userData = Map<String, dynamic>.from(box.get('userInfo', defaultValue: {}));
+    // 1. Open the Hive box and grab whatever’s already been saved
+    final box = await Hive.openBox('userData_${currentUser?.uid}');
+    final Map<String, dynamic> userData = Map<String, dynamic>.from(
+      box.get('userInfo', defaultValue: <String, dynamic>{}),
+    );
 
+    // 2. Try to load fresh fullName from Firestore
+    String fullName = '';
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('Users')
+          .doc(currentUser!.uid)
+          .get();
+
+      if (doc.exists && doc.data()!.containsKey('fullName')) {
+        fullName = doc.data()!['fullName'] as String;
+      }
+    } catch (e) {
+      debugPrint('Error fetching fullName from Firestore: $e');
+    }
+
+    // 3. If Firestore didn’t yield anything, fall back to Hive or email
+    fullName = fullName.isNotEmpty
+        ? fullName
+        : (userData['fullName'] as String? ?? currentUser?.email ?? '');
+
+    // 4. Populate your controllers
     if (userData.isNotEmpty) {
       setState(() {
-        _fullNameController.text = currentUser?.email ?? '';
+        _fullNameController.text = fullName;
         _addressController.text = userData['address'] ?? '';
         _genderController.text = userData['gender'] ?? '';
         _phoneController.text = userData['phone'] ?? '';
-        _aboutYouController.text = userData['aboutYou'] ?? ''; // Load the new field
+        _aboutYouController.text = userData['aboutYou'] ?? '';
       });
     }
   }
+
 
   Future<Map<String, dynamic>> getUserData() async {
     var box = await Hive.openBox('userData_${currentUser?.uid}');
@@ -60,33 +88,51 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
   }
 
   void moveNext(BuildContext context) async {
-    if (_formKey.currentState!.validate()) {
-      if (
-          _addressController.text.isNotEmpty &&
-          _genderController.text.trim() != 'none' &&
-          _phoneController.text.isNotEmpty) {
-        var box = await Hive.openBox('userData_${currentUser?.uid}');
+    if (!_formKey.currentState!.validate()) return;
 
-        Map<String, dynamic> userData = {
-          "fullName": currentUser?.email,
-          "address": _addressController.text.trim(),
-          "gender": _genderController.text.trim(),
-          "phone": _phoneController.text.trim(),
-          "aboutYou": _aboutYouController.text.trim(), // Save the new field
-        };
-
-        await box.put('userInfo', userData);
-
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ProfessionalDetailsPage(userUid:currentUser!.uid),
-          ),
-        );
-      } else {
-        _showAlert(context, "All details are required");
-      }
+    if (_addressController.text.isEmpty ||
+        _genderController.text.trim() == 'none' ||
+        _phoneController.text.isEmpty) {
+      _showAlert(context, "All details are required");
+      return;
     }
+
+    String fullName = currentUser?.email ?? '';
+
+    try {
+      // Fetch the user document from Firestore
+      final doc = await FirebaseFirestore.instance
+          .collection('Users')
+          .doc(currentUser!.uid)
+          .get();
+
+      if (doc.exists && doc.data()!.containsKey('fullName')) {
+        fullName = doc.data()!['fullName'] as String;
+      }
+    } catch (e) {
+      // You might want to log this error or show a message
+      debugPrint('Error fetching fullName: $e');
+    }
+
+    // Open a Hive box scoped to this user
+    final box = await Hive.openBox('userData_${currentUser!.uid}');
+
+    final userData = <String, dynamic>{
+      'fullName': fullName,
+      'address': _addressController.text.trim(),
+      'gender': _genderController.text.trim(),
+      'phone': _phoneController.text.trim(),
+      'aboutYou': _aboutYouController.text.trim(),
+    };
+
+    await box.put('userInfo', userData);
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProfessionalDetailsPage(userUid: currentUser!.uid),
+      ),
+    );
   }
 
   void _showAlert(BuildContext context, String message) {
@@ -180,13 +226,27 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
                               : null,
                         ),
                         SizedBox(height: 16),
-                        MyTextCustomField(
+                        MyPhoneCustomField(
                           controller: _phoneController,
                           labelText: 'Phone Number',
                           click: () {},
-                          validator: (value) => value == null || value.isEmpty
-                              ? 'Please provide your phone number'
-                              : null,
+                          keyboardtype: TextInputType.phone,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(15),
+                          ],
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return 'Please provide your phone number';
+                            }
+                            if (!RegExp(r'^\d+$').hasMatch(value)) {
+                              return 'Only numbers are allowed';
+                            }
+                            if (value.length < 10) {
+                              return 'Phone number must be at least 10 digits';
+                            }
+                            return null;
+                          },
                         ),
                         SizedBox(height: 16),
                         DropdownMenu(

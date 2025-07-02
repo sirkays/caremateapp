@@ -42,7 +42,9 @@ dependencies:
   firebase_app_check: ^0.3.2+5
   image_picker: ^1.1.2
   flutter_stripe: ^11.5.0
-
+  cached_network_image: ^3.2.0
+  shimmer: ^2.0.0
+  http: ^1.4.0
 
 flutter_icons:
   android: "launcher_icon"
@@ -56,9 +58,9 @@ flutter_native_splash:
   image_dark: assets/images/logo2.png
 
   android_12:
-    image: assets/images/icon3.png
+    image: assets/images/caremate_logo.png
     icon_background_color: "#ffffff"
-    image_dark: assets/images/icon3.png
+    image_dark: assets/images/caremate_logo.png
     icon_background_color_dark: "#121212"
 
 

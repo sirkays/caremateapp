@@ -178,7 +178,7 @@ class _PageScreenGiverState extends State<PageScreenGiver> with TickerProviderSt
                 ],
               ),
             ),
-            InkWell(
+            /*InkWell(
               onTap: () {
                 tabClick(BottomBarType.find);
               },
@@ -206,7 +206,7 @@ class _PageScreenGiverState extends State<PageScreenGiver> with TickerProviderSt
                   )
                 ],
               ),
-            ),
+            ),*/
             InkWell(
               onTap: () {
                 tabClick(

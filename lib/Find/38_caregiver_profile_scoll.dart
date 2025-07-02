@@ -4,6 +4,7 @@ import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
 import 'package:caremate/Find/create_request.dart';
 import 'package:caremate/Find/request_status.dart';
+import 'package:caremate/More/make_payment.dart';
 import 'package:caremate/messages/chat_page.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -28,6 +29,7 @@ class _CaregiverProfileScollScreenState
   String _username = "";
   String _email = "";
   String? requestId;
+  bool isSubscriptionExpired = false;
 
   final PageController _pageController = PageController();
 
@@ -76,6 +78,28 @@ class _CaregiverProfileScollScreenState
         }
       });
     }
+  }
+
+  Future<bool> checkIfSubscriptionExpired() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return true;
+
+    final userDoc = await FirebaseFirestore.instance
+        .collection('Users')
+        .doc(user.uid)
+        .get();
+
+    if (!userDoc.exists ||
+        !userDoc.data()!.containsKey('userSubscriptionExpireDate')) {
+      return true; // Treat as expired if no date
+    }
+
+    final expiryTimestamp = userDoc['userSubscriptionExpireDate'];
+
+    if (expiryTimestamp == null) return true;
+
+    DateTime expiryDate = expiryTimestamp.toDate();
+    return expiryDate.isBefore(DateTime.now());
   }
 
   @override
@@ -306,13 +330,15 @@ class _CaregiverProfileScollScreenState
                               if (snapshot.connectionState ==
                                   ConnectionState.waiting) {
                                 return Center(
-                                    child: CircularProgressIndicator());
+                                    /*child: CircularProgressIndicator()*/);
                               }
                               if (!snapshot.hasData ||
                                   snapshot.data!.docs.isEmpty) {
                                 return Column(
                                   children: [
                                     Row(
+                                      mainAxisAlignment: MainAxisAlignment.center, // This centers the children horizontally
+                                      crossAxisAlignment: CrossAxisAlignment.center, // O
                                       children: [
                                         Image.asset(ConstanceData.h16,
                                             height: 15),
@@ -356,8 +382,11 @@ class _CaregiverProfileScollScreenState
                                   : 0.0;
 
                               return Column(
+
                                 children: [
                                   Row(
+                                    mainAxisAlignment: MainAxisAlignment.center, // This centers the children horizontally
+                                    crossAxisAlignment: CrossAxisAlignment.center, // O
                                     children: [
                                       Image.asset(ConstanceData.h16,
                                           height: 15),
@@ -391,91 +420,154 @@ class _CaregiverProfileScollScreenState
                       ),
                       _isCaregiver
                           ? SizedBox.shrink()
-                          : Row(
-                              children: [
-                                InkWell(
-                                  onTap: () {
-                                    if (requestId != null) {
-                                      // Navigate to Manage Request
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => RequestManagerScreen(
-                                              requestId: requestId!),
-                                        ),
-                                      );
-                                    } else {
-                                      // Navigate to Send Request
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              RequestinterviewStep1PlanScreen(
-                                                  receiverUid:
-                                                      widget.receiverUid),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  child: Container(
-                                    height: 40,
-                                    width: 130,
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context).primaryColor,
-                                      borderRadius: const BorderRadius.all(
-                                          Radius.circular(15)),
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        requestId != null
-                                            ? "Manage Request"
-                                            : "Send Request",
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayLarge!
-                                            .copyWith(
-                                              fontSize: 12,
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold,
+                          : FutureBuilder<bool>(
+                              future: checkIfSubscriptionExpired(),
+                              builder: (context, snapshot) {
+                                if (snapshot.connectionState ==
+                                    ConnectionState.waiting) {
+                                  return const Center();/*CircularProgressIndicator(
+                                    valueColor:
+                                    AlwaysStoppedAnimation<Color>(Colors.blue),
+                                  );*/
+                                }
+
+                                bool isSubscriptionExpired =
+                                    snapshot.data ?? true;
+
+                                return Row(
+                                  mainAxisAlignment: MainAxisAlignment.center, // This centers the children horizontally
+                                  crossAxisAlignment: CrossAxisAlignment.center, // O
+                                  children: [
+                                    if (isSubscriptionExpired)
+                                      InkWell(
+                                        onTap: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => MakePaymentScreen(),
                                             ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(width: 10),
-                                InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => MessagesChatScreenAlt(
-                                            fullName: _username,
-                                            receiverEmail: _email,
-                                            receiverID: widget.receiverUid,
+                                          );
+                                        },
+                                        child: Container(
+                                          height: 40,
+                                          width: 130,
+                                          decoration: BoxDecoration(
+                                            color:
+                                            Theme.of(context).primaryColor,
+                                            borderRadius:
+                                            const BorderRadius.all(
+                                                Radius.circular(15)),
                                           ),
-                                        ));
-                                  },
-                                  child: Container(
-                                    height: 40,
-                                    width: 130,
-                                    decoration: BoxDecoration(
-                                        color: Theme.of(context).primaryColor,
-                                        borderRadius: BorderRadius.all(
-                                            Radius.circular(15))),
-                                    child: Center(
-                                      child: Text("Chat",
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .displayLarge!
-                                              .copyWith(
+                                          child: Center(
+                                            child: Text("Subscribe",
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .displayLarge!
+                                                  .copyWith(
                                                 fontSize: 12,
                                                 color: Colors.white,
                                                 fontWeight: FontWeight.bold,
-                                              )),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      )
+
+                                    else ...[
+                                      InkWell(
+                                        onTap: () {
+                                          if (requestId != null) {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    RequestManagerScreen(
+                                                        requestId: requestId!),
+                                              ),
+                                            );
+                                          } else {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    RequestinterviewStep1PlanScreen(
+                                                        receiverUid:
+                                                            widget.receiverUid),
+                                              ),
+                                            );
+                                          }
+                                        },
+                                        child: Container(
+                                          height: 40,
+                                          width: 130,
+                                          decoration: BoxDecoration(
+                                            color:
+                                                Theme.of(context).primaryColor,
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(15)),
+                                          ),
+                                          child: Center(
+                                            child: Text(
+                                              requestId != null
+                                                  ? "Manage Request"
+                                                  : "Send Request",
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .displayLarge!
+                                                  .copyWith(
+                                                    fontSize: 12,
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      InkWell(
+                                        onTap: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  MessagesChatScreenAlt(
+                                                fullName: _username,
+                                                receiverEmail: _email,
+                                                receiverID: widget.receiverUid,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        child: Container(
+                                          height: 40,
+                                          width: 130,
+                                          decoration: BoxDecoration(
+                                            color:
+                                                Theme.of(context).primaryColor,
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(15)),
+                                          ),
+                                          child: Center(
+                                            child: Text(
+                                              "Chat",
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .displayLarge!
+                                                  .copyWith(
+                                                    fontSize: 12,
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    ]
+                                  ],
+                                );
+                              },
                             ),
                     ],
                   ),
@@ -688,8 +780,7 @@ class _CaregiverProfileScollScreenState
       color: Colors.white,
       child: ListView(
         padding: EdgeInsets.only(
-            left: 10,
-            bottom: MediaQuery.of(context).padding.bottom + 16),
+            left: 10, bottom: MediaQuery.of(context).padding.bottom + 16),
         children: [
           Column(
             children: [

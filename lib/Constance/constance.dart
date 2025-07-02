@@ -1,6 +1,6 @@
 // ignore_for_file: unrelated_type_equality_checks, non_constant_identifier_names, prefer_interpolation_to_compose_strings
 
-var primaryColorString = '#2574FF';
+var primaryColorString = '#53C4FE';
 var secondaryColorString = '#FFFFFF';
 
 class ConstanceData {
@@ -11,20 +11,20 @@ class ConstanceData {
   static String verification_needed = bseImageUrl + "verification_needed.jpg";
   static String dlogo = bseImageUrl + "dlogo.png";
 
-  static String caregiver = bseImageUrl + "caregiver.png";
-  static String hire_one = bseImageUrl + "hire_one.png";
+  static String caregiver = bseImageUrl + "caregiver.jpeg";
+  static String hire_one = bseImageUrl + "hire_two.jpeg";
 
   static String star_fav = bseImageUrl + "star_fav.png";
 
   static String caremate = bseImageUrl + "icon-removebg.png";
 
-  static String ob1 = bseImageUrl + "ob1.png";
-  static String ob2 = bseImageUrl + "ob2.png";
-  static String ob3 = bseImageUrl + "ob3.png";
+  static String ob1 = bseImageUrl + "ob4.jpeg";
+  static String ob2 = bseImageUrl + "ob7.jpeg";
+  static String ob3 = bseImageUrl + "ob8.jpeg";
 
-  static String dob1 = bseImageUrl + "dob1.png";
-  static String dob2 = bseImageUrl + "dob2.png";
-  static String dob3 = bseImageUrl + "dob3.png";
+  static String dob1 = bseImageUrl + "dob4.jpeg";
+  static String dob2 = bseImageUrl + "dob5.jpeg";
+  static String dob3 = bseImageUrl + "dob6.jpeg";
 
   static String s1 = bseImageUrl + "s1.png";
   static String s2 = bseImageUrl + "s2.png";
@@ -258,5 +258,7 @@ class ConstanceData {
 
   static String e01 = bseImageUrl + "s13.png";
   static String e02 = bseImageUrl + "verify _check.png";
-  static String e03 = bseImageUrl + "charming_use.jpg";
+  static String e03 = bseImageUrl + "charming_use.jpeg";
+
+  static String history = bseImageUrl + "history.png";
 }
