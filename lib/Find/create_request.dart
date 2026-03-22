@@ -2,25 +2,324 @@
 import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
 import 'package:caremate/Find/request_status.dart';
-import 'package:caremate/Widget/textfields.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-enum DayPeriod { am, pm}
-extension TimeOfDayExtension on TimeOfDay {
+
+// ─── 12-hour time extension ───────────────────────────────────────────────────
+extension _TimeExt on TimeOfDay {
   int get hourOfPeriod {
-    if (hour == 0) return 12;
-    if (hour == 12) return 12;
+    if (hour == 0 || hour == 12) return 12;
     return hour % 12;
   }
 
-  DayPeriod get period => hour < 12 ? DayPeriod.am : DayPeriod.pm;
+  String get label {
+    final h = hourOfPeriod;
+    final p = hour < 12 ? 'AM' : 'PM';
+    return '$h $p';
+  }
 }
+
+// ─── Responsive time-picker dialog ────────────────────────────────────────────
+Future<TimeOfDay?> showHourPickerDialog(
+    BuildContext context, TimeOfDay initial) async {
+  int selectedHour = initial.hourOfPeriod;
+  String selectedPeriod = initial.hour < 12 ? 'AM' : 'PM';
+
+  return showDialog<TimeOfDay>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) {
+        final primaryColor = Theme.of(ctx).primaryColor;
+        final isDark = !AppTheme.isLightTheme;
+
+        return Dialog(
+          // Constrain width so it looks great on tablets too
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // ── Title ──────────────────────────────────────────────────
+                  Text(
+                    'Select Hour',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // ── AM / PM toggle ─────────────────────────────────────────
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.white10 : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    padding: const EdgeInsets.all(4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: ['AM', 'PM'].map((p) {
+                        final active = selectedPeriod == p;
+                        return GestureDetector(
+                          onTap: () => setD(() => selectedPeriod = p),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 28, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: active ? primaryColor : Colors.transparent,
+                              borderRadius: BorderRadius.circular(26),
+                            ),
+                            child: Text(
+                              p,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: active
+                                    ? Colors.white
+                                    : (isDark
+                                    ? Colors.white54
+                                    : Colors.black54),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // ── Hour grid (1-12) ───────────────────────────────────────
+                  LayoutBuilder(builder: (_, box) {
+                    // 4 columns, square-ish cells
+                    final cellSize = (box.maxWidth - 3 * 10) / 4;
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: List.generate(12, (i) {
+                        final h = i + 1;
+                        final active = h == selectedHour;
+                        return GestureDetector(
+                          onTap: () => setD(() => selectedHour = h),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            width: cellSize,
+                            height: cellSize * 0.65,
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? primaryColor
+                                  : (isDark
+                                  ? Colors.white10
+                                  : Colors.lightBlue.shade50),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Center(
+                              child: Text(
+                                '$h',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: active
+                                      ? Colors.white
+                                      : (isDark ? Colors.white70 : Colors.black87),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    );
+                  }),
+
+                  const SizedBox(height: 20),
+
+                  // ── Actions ────────────────────────────────────────────────
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: Text('Cancel',
+                            style: TextStyle(color: Colors.grey.shade500)),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: primaryColor,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10))),
+                        onPressed: () {
+                          int h24 = selectedPeriod == 'AM'
+                              ? (selectedHour == 12 ? 0 : selectedHour)
+                              : (selectedHour == 12 ? 12 : selectedHour + 12);
+                          Navigator.pop(
+                              ctx, TimeOfDay(hour: h24, minute: 0));
+                        },
+                        child: const Text('OK'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+// ─── Days bottom sheet ─────────────────────────────────────────────────────────
+void showDaysSheet(
+    BuildContext context, List<String> selectedDays, VoidCallback onDone) {
+  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => StatefulBuilder(
+      builder: (ctx, setS) {
+        final primaryColor = Theme.of(ctx).primaryColor;
+        final bg = Theme.of(ctx).cardColor;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: EdgeInsets.fromLTRB(
+              24, 20, 24, MediaQuery.of(ctx).padding.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Handle bar
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 20),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Text('Preferred Days',
+                  style: Theme.of(ctx).textTheme.displayLarge!.copyWith(
+                      fontSize: 17, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              Text('Select all days that work for you.',
+                  style: Theme.of(ctx).textTheme.displayLarge!.copyWith(
+                      fontSize: 12,
+                      color: Theme.of(ctx).disabledColor)),
+              const SizedBox(height: 24),
+              // Day grid — 7 equal tiles
+              LayoutBuilder(builder: (_, box) {
+                final gap = 6.0;
+                final tileW = (box.maxWidth - gap * 6) / 7;
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: weekDays.map((day) {
+                    final isOn = selectedDays.contains(day);
+                    return GestureDetector(
+                      onTap: () => setS(() {
+                        isOn
+                            ? selectedDays.remove(day)
+                            : selectedDays.add(day);
+                      }),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: tileW,
+                        height: tileW * 1.3,
+                        decoration: BoxDecoration(
+                          color: isOn
+                              ? primaryColor
+                              : (AppTheme.isLightTheme
+                              ? Colors.grey.shade100
+                              : Colors.white10),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isOn ? primaryColor : Colors.transparent,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            day.substring(0, 1),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: isOn
+                                  ? Colors.white
+                                  : Theme.of(ctx).disabledColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                );
+              }),
+              const SizedBox(height: 8),
+              // Day label row
+              LayoutBuilder(builder: (_, box) {
+                final gap = 6.0;
+                final tileW = (box.maxWidth - gap * 6) / 7;
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: weekDays.map((day) {
+                    return SizedBox(
+                      width: tileW,
+                      child: Center(
+                        child: Text(day,
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .displayLarge!
+                                .copyWith(
+                                fontSize: 9,
+                                color: Theme.of(ctx).disabledColor)),
+                      ),
+                    );
+                  }).toList(),
+                );
+              }),
+              const SizedBox(height: 28),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primaryColor,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    onDone();
+                  },
+                  child: Text('Confirm',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+// ─── Main Screen ───────────────────────────────────────────────────────────────
 class RequestinterviewStep1PlanScreen extends StatefulWidget {
-  final String receiverUid; // Add this to accept recipient's UID
-
-
-  const RequestinterviewStep1PlanScreen({super.key, required this.receiverUid});
+  final String receiverUid;
+  const RequestinterviewStep1PlanScreen(
+      {super.key, required this.receiverUid});
 
   @override
   State<RequestinterviewStep1PlanScreen> createState() =>
@@ -29,862 +328,572 @@ class RequestinterviewStep1PlanScreen extends StatefulWidget {
 
 class _RequestinterviewStep1PlanScreenState
     extends State<RequestinterviewStep1PlanScreen> {
-  final TextEditingController _descriptionController = TextEditingController();
+  final _descriptionController = TextEditingController();
   User? currentUser = FirebaseAuth.instance.currentUser;
   bool isSubmitting = false;
-
-  // State to keep track of selected days
   List<String> selectedDays = [];
-  final List<String> weekDays = [
-    "Mon",
-    "Tue",
-    "Wed",
-    "Thu",
-    "Fri",
-    "Sat",
-    "Sun"
-  ];
+  TimeOfDay _fromTime = const TimeOfDay(hour: 8, minute: 0);
+  TimeOfDay _toTime = const TimeOfDay(hour: 17, minute: 0);
 
-  // Variables for time selection with initial values
-  TimeOfDay _fromTime = TimeOfDay(hour: 17, minute: 30);
-  TimeOfDay _toTime = TimeOfDay(hour: 18, minute: 0);
-/* OLD TIME PICKER WITH HOUR AND MINUTES
-  Future<TimeOfDay?> _selectTime(BuildContext context, TimeOfDay initialTime) async {
-    return await showTimePicker(
-      context: context,
-      initialTime: initialTime,
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: ColorScheme.light(
-            primary: Colors.lightBlue,
-            onPrimary: Colors.white,
-            surface: Colors.white70,
-          ),
-          timePickerTheme: TimePickerThemeData(
-            dialBackgroundColor: Colors.lightBlue.shade50,
-            hourMinuteTextColor: WidgetStateColor.resolveWith(
-                  (states) => states.contains(MaterialState.selected)
-                  ? Colors.black
-                  : Colors.black,
-            ),
-          ),
-        ),
-        child: child!,
-      ),
-    );
-  }
-*/
-
-  Future<TimeOfDay?> _selectHour(BuildContext context, TimeOfDay initialTime) async {
-    TimeOfDay? selectedTime;
-    await showDialog(
-      context: context,
-      builder: (context) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Color(0xFF53C4FE),
-              onPrimary: Colors.white,
-              surface: Colors.white70,
-            ),
-            dialogBackgroundColor: Colors.white,
-          ),
-          child: AlertDialog(
-            title: Text("Select Hour"),
-            content: Container(
-              width: double.maxFinite,
-              height: 300,
-              child: GridView.builder(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 1.5,
-                ),
-                itemCount: 24,
-                itemBuilder: (context, index) {
-                  final hour = index;
-                  final isSelected = hour == initialTime.hour;
-                  return InkWell(
-                    onTap: () {
-                      selectedTime = TimeOfDay(hour: hour, minute: 0);
-                      Navigator.pop(context);
-                    },
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isSelected ? Color(0xFF53C4FE) : Colors.lightBlue.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Center(
-                        child: Text(
-                          hour.toString().padLeft(2, '0'),
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? Colors.white : Colors.black,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-      },
-    );
-    return selectedTime;
-  }
-
-  void _selectFromTimeHour() async {
-    final picked = await _selectHour(context, _fromTime);
-    if (picked != null) setState(() => _fromTime = picked);
-  }
-
-  void _selectToTimeHour() async {
-    final picked = await _selectHour(context, _toTime);
-    if (picked != null) setState(() => _toTime = picked);
-  }
-
-
-  Widget _buildPeriodToggle(Function setState, String period, String selectedPeriod) {
-    bool isSelected = period == selectedPeriod;
-    return ChoiceChip(
-      label: Text(period),
-      selected: isSelected,
-      onSelected: (selected) {
-        if (selected) setState(() => selectedPeriod = period);
-      },
-      selectedColor: const Color(0xFF53C4FE),
-      labelStyle: TextStyle(
-        color: isSelected ? Colors.white : Colors.black,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-  }
-
-
-  // Replace your _selectHour12 function with this corrected version
-// Replace your _selectHour12 function with this corrected version
-  Future<TimeOfDay?> _selectHour12(BuildContext context, TimeOfDay initialTime) async {
-    // Convert to 12-hour format
-    int initialHour12 = initialTime.hourOfPeriod;
-    String initialPeriod = initialTime.hour < 12 ? 'AM' : 'PM'; // Use direct comparison
-
-    // Create state holders
-    int selectedHour = initialHour12;
-    String selectedPeriod = initialPeriod;
-
-    TimeOfDay? result = await showDialog<TimeOfDay>(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            return AlertDialog(
-              title: Center(child: Text("Select Hour")),
-              content: Container(
-                width: double.maxFinite,
-                height: 300,
-                child: Column(
-                  children: [
-                    // AM/PM Toggle
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        InkWell(
-                          onTap: () {
-                            setStateDialog(() {
-                              selectedPeriod = 'AM';
-                            });
-                          },
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: selectedPeriod == 'AM'
-                                  ? Color(0xFF53C4FE)
-                                  : Colors.grey.shade200,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              "AM",
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: selectedPeriod == 'AM'
-                                    ? Colors.white
-                                    : Colors.black,
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: 20),
-                        InkWell(
-                          onTap: () {
-                            setStateDialog(() {
-                              selectedPeriod = 'PM';
-                            });
-                          },
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: selectedPeriod == 'PM'
-                                  ? Color(0xFF53C4FE)
-                                  : Colors.grey.shade200,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              "PM",
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: selectedPeriod == 'PM'
-                                    ? Colors.white
-                                    : Colors.black,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 20),
-
-                    // Hour Grid
-                    Expanded(
-                      child: GridView.builder(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
-                          childAspectRatio: 1.5,
-                        ),
-                        itemCount: 12,
-                        itemBuilder: (context, index) {
-                          final hour = index + 1;
-                          final isSelected = hour == selectedHour;
-                          return InkWell(
-                            onTap: () {
-                              setStateDialog(() {
-                                selectedHour = hour;
-                              });
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? Color(0xFF53C4FE)
-                                    : Colors.lightBlue.shade50,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  hour.toString(),
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: isSelected ? Colors.white : Colors.black,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text("Cancel", style: TextStyle(color: Colors.grey)),
-                ),
-                TextButton(
-                  onPressed: () {
-                    // Convert back to 24-hour format
-                    int hour24 = selectedPeriod == 'AM'
-                        ? (selectedHour == 12 ? 0 : selectedHour)
-                        : (selectedHour == 12 ? 12 : selectedHour + 12);
-
-                    Navigator.pop(context, TimeOfDay(hour: hour24, minute: 0));
-                  },
-                  child: Text("OK", style: TextStyle(color: Color(0xFF53C4FE))),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    return result;
-  }
-
-// Usage remains the same
-void _selectFromTimeHour12() async {
-  final picked = await _selectHour12(context, _fromTime);
-  if (picked != null) setState(() => _fromTime = picked);
-}
-
-void _selectToTimeHour12() async {
-  final picked = await _selectHour12(context, _toTime);
-  if (picked != null) setState(() => _toTime = picked);
-}
-
-
-String _formatTime12(TimeOfDay time) {
-    final hour = time.hourOfPeriod;
-    final period = time.hour < 12 ? 'AM' : 'PM'; // Use direct hour comparison
-    return '$hour $period';
-  }
-
-  void _showDaysSelection() {
-    showModalBottomSheet(
-      context: context,
-      builder: (BuildContext context) {
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) {
-            return Container(
-              padding: EdgeInsets.all(16),
-              height: 300,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Select Preferred Days",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 20),
-                  Wrap(
-                    spacing: 8,
-                    children: weekDays.map((day) {
-                      bool isSelected = selectedDays.contains(day);
-                      return ChoiceChip(
-                        label: Text(day),
-                        selected: isSelected,
-                        onSelected: (selected) {
-                          setModalState(() {
-                            if (selected) {
-                              selectedDays.add(day);
-                            } else {
-                              selectedDays.remove(day);
-                            }
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  Spacer(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      InkWell(
-                        onTap: () {
-                          Navigator.pop(context);
-                          setState(() {});
-                        },
-                        child: Container(
-                          height: 45,
-                          width: 130,
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).primaryColor,
-                            borderRadius: BorderRadius.all(Radius.circular(15)),
-                          ),
-                          child: Center(
-                            child: Text("OK",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                        fontSize: 12,
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
+  @override
+  void dispose() {
+    _descriptionController.dispose();
+    super.dispose();
   }
 
   Future<void> _submitRequest() async {
-    if (isSubmitting) return; // Prevent double tap
+    if (isSubmitting) return;
     setState(() => isSubmitting = true);
-
     try {
-      User? currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('You must be logged in to submit a request.')),
-        );
-        setState(() => isSubmitting = false);
-        return;
-      }
-
-      String requestDescription = _descriptionController.text.trim();
-      if (selectedDays.isEmpty || requestDescription.isEmpty) {
+      if (currentUser == null) return;
+      if (selectedDays.isEmpty || _descriptionController.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Please fill in all required fields.')),
         );
-        setState(() => isSubmitting = false);
         return;
       }
 
-      // Check if a request already exists
-      QuerySnapshot existingRef = await FirebaseFirestore.instance
+      QuerySnapshot existing = await FirebaseFirestore.instance
           .collection('requests')
-          .where('senderUid', isEqualTo: currentUser.uid)
+          .where('senderUid', isEqualTo: currentUser!.uid)
           .where('receiverUid', isEqualTo: widget.receiverUid)
           .limit(1)
           .get();
 
       String requestId;
-      if (existingRef.docs.isNotEmpty) {
-        requestId = existingRef.docs.first.id;
+      if (existing.docs.isNotEmpty) {
+        requestId = existing.docs.first.id;
       } else {
-        DocumentReference requestRef =
-            await FirebaseFirestore.instance.collection('requests').add({
+        DocumentReference ref =
+        await FirebaseFirestore.instance.collection('requests').add({
           'preferredDays': selectedDays,
           'fromTime': '${_fromTime.hour}:${_fromTime.minute}',
           'toTime': '${_toTime.hour}:${_toTime.minute}',
-          'description': requestDescription,
-          'senderUid': currentUser.uid,
+          'description': _descriptionController.text.trim(),
+          'senderUid': currentUser!.uid,
           'receiverUid': widget.receiverUid,
           'active': true,
           'status': 'pending',
           'createdAt': FieldValue.serverTimestamp(),
         });
-        requestId = requestRef.id;
+        requestId = ref.id;
       }
-      String note = "You just created a request for a caregiver";
-      createNotification(userId: currentUser.uid, note: note, page:"manage_request");
-      note = "You have been requested by a customer.";
-      createNotification(userId: widget.receiverUid, note: note, page:"manage_request");
-      // Navigate to RequestManagerScreen after successful request submission
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-            builder: (_) => RequestManagerScreen(requestId: requestId)),
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to submit request: $e')),
-      );
-    } finally {
-      setState(() => isSubmitting = false);
-    }
-  }
 
-  Future<void> _selectFromTime() async {
-    final TimeOfDay? picked = await showTimePicker(
-      context: context,
-      initialTime: _fromTime,
-      builder: (BuildContext context, Widget? child) {
-        return Theme(
-          data: ThemeData.light().copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: Colors.lightBlue, // Button color
-              onPrimary: Colors.white, // Text color on button
-              surface: Colors.white70, // Background color for dialog
-            ),
-            timePickerTheme: TimePickerThemeData(
-              dialBackgroundColor: Colors.lightBlue.shade50,
-              hourMinuteTextColor: WidgetStateColor.resolveWith(
-                  (states) => states.contains(MaterialState.selected)
-                      ? Colors.black // Selected time color
-                      : Colors.black),
-            ),
-          ),
-          child: child!,
+      await _createNotification(
+          userId: currentUser!.uid,
+          note: 'You just created a request for a caregiver',
+          page: 'manage_request');
+      await _createNotification(
+          userId: widget.receiverUid,
+          note: 'You have been requested by a customer.',
+          page: 'manage_request');
+
+      if (mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => RequestManagerScreen(requestId: requestId)),
         );
-      },
-    );
-
-    if (picked != null && picked != _fromTime) {
-      setState(() {
-        _fromTime = picked;
-      });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to submit: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isSubmitting = false);
     }
   }
 
-  Future<void> createNotification({
-    required String userId,
-    required String note,
-    required String page,
-    Map<String, dynamic>? others,
-  }) async {
+  Future<void> _createNotification(
+      {required String userId,
+        required String note,
+        required String page}) async {
     try {
       await FirebaseFirestore.instance.collection('notifications').add({
         'user_id': userId,
         'note': note,
         'page': page,
-        'others': others ?? {},
+        'others': {},
         'created_at': Timestamp.now(),
         'seen': false,
       });
-      print("Notification created successfully");
-    } catch (e) {
-      print("Failed to create notification: $e");
-    }
+    } catch (_) {}
   }
 
-  Future<void> _selectToTime() async {
-    final TimeOfDay? picked = await showTimePicker(
-      context: context,
-      initialTime: _toTime,
-      builder: (BuildContext context, Widget? child) {
-        return Theme(
-          data: ThemeData.light().copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: Colors.lightBlue, // Button color
-              onPrimary: Colors.white, // Text color on button
-              surface: Colors.white70, // Background color for dialog
-            ),
-            timePickerTheme: TimePickerThemeData(
-              dialBackgroundColor: Colors.lightBlue.shade50,
-              hourMinuteTextColor: WidgetStateColor.resolveWith(
-                  (states) => states.contains(MaterialState.selected)
-                      ? Colors.black // Selected time color
-                      : Colors.black),
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-
-    if (picked != null && picked != _toTime) {
-      setState(() {
-        _toTime = picked;
-      });
-    }
-  }
-
+  // ── Build ────────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final primaryColor = Theme.of(context).primaryColor;
+    final isDark = !AppTheme.isLightTheme;
+    final safeBottom = MediaQuery.of(context).padding.bottom;
+
     return Scaffold(
-      resizeToAvoidBottomInset: false,
-      body: FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          future: FirebaseFirestore.instance
-              .collection('requests')
-              .where('senderUid', isEqualTo: currentUser!.uid)
-              .where('receiverUid', isEqualTo: widget.receiverUid)
-              .get(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting &&
-                !snapshot.hasData) {
-              return Center(
-                  child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
-              ));
-            }
-            if (snapshot.hasError || !snapshot.hasData) {
-              return Center(child: Text("Error loading data"));
-            }
-
-            var existingRef = snapshot.data!;
-
-            return Stack(
-              alignment: Alignment.bottomCenter,
-              children: [
-                Padding(
-                  padding: EdgeInsets.only(
-                    left: 16,
-                    right: 16,
-                    top: MediaQuery.of(context).padding.top + 20,
-                    bottom: MediaQuery.of(context).padding.bottom + 16,
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          InkWell(
-                            onTap: () {
-                              Navigator.pop(context);
-                            },
-                            child: Image.asset(
-                              AppTheme.isLightTheme
-                                  ? ConstanceData.h31
-                                  : ConstanceData.dh31,
-                              height: 25,
-                            ),
-                          ),
-                          InkWell(
-                            onTap: () {
-                              Navigator.pop(context);
-                            },
-                            child: Text(
-                              "Cancel",
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .displayLarge!
-                                  .copyWith(
-                                      fontSize: 12,
-                                      color: Theme.of(context).primaryColor,
-                                      fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
+      resizeToAvoidBottomInset: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            // ── App bar ────────────────────────────────────────────────────
+            Padding(
+              padding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  InkWell(
+                    onTap: () => Navigator.pop(context),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white10 : Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      SizedBox(height: 30),
-                      Expanded(
-                        child: ListView(
-                          padding: EdgeInsets.zero,
-                          children: [
-                            Text("Create request",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(fontSize: 12)),
-                            SizedBox(height: 10),
-                            Text("Setup a Request",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold)),
-                            SizedBox(height: 30),
-                            Text(
-                              "Preferred Days of the Week",
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .displayLarge!
-                                  .copyWith(
-                                    fontSize: 12,
-                                    color: Theme.of(context).disabledColor,
-                                  ),
-                            ),
-                            SizedBox(height: 10),
-                            Row(
-                              children: [
-                                InkWell(
-                                  onTap: _showDaysSelection,
-                                  child: Row(
-                                    children: [
-                                      Image.asset(
-                                        ConstanceData.h42,
-                                        height: 25,
-                                      ),
-                                      SizedBox(width: 10),
-                                      Text(
-                                        selectedDays.isEmpty
-                                            ? "Select Days"
-                                            : selectedDays.join(', '),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayLarge!
-                                            .copyWith(fontSize: 14),
-                                      ),
-                                    ]
-                                  ),
-                                ),
-
-                              ],
-                            ),
-                            SizedBox(height: 5),
-                            Divider(),
-                            SizedBox(height: 20),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        "From",
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayLarge!
-                                            .copyWith(
-                                              fontSize: 12,
-                                              color: Theme.of(context)
-                                                  .disabledColor,
-                                            ),
-                                      ),
-                                      SizedBox(height: 10),
-                                      InkWell(
-                                        onTap: _selectFromTimeHour12,
-                                        child: Row(
-                                          children: [
-                                            Image.asset(ConstanceData.b5, height: 20),
-                                            SizedBox(width: 10),
-                                            Text(_formatTime12(_fromTime)),
-                                          ],
-                                        ),
-                                      ),
-                                      SizedBox(height: 5),
-                                      Divider(),
-                                    ],
-                                  ),
-                                ),
-                                SizedBox(width: 20),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        "To",
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayLarge!
-                                            .copyWith(
-                                              fontSize: 12,
-                                              color: Theme.of(context)
-                                                  .disabledColor,
-                                            ),
-                                      ),
-                                      SizedBox(height: 10),
-                                      InkWell(
-                                        onTap: _selectToTimeHour12,
-                                        child: Row(
-                                          children: [
-                                            Image.asset(ConstanceData.b5, height: 20),
-                                            SizedBox(width: 10),
-                                            Text(_formatTime12(_toTime)),
-                                          ],
-                                        ),
-                                      ),
-                                      SizedBox(height: 5),
-                                      Divider(),
-                                    ],
-                                  ),
-                                )
-                              ],
-                            ),
-                            SizedBox(height: 15),
-                            Text(
-                              "Request Description",
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .displayLarge!
-                                  .copyWith(
-                                    fontSize: 12,
-                                    color: Theme.of(context).disabledColor,
-                                  ),
-                            ),
-                            SizedBox(height: 8),
-                            MyTextCustomField(
-                              controller: _descriptionController,
-                              click: () {},
-                              height: 100,
-                              maxLines: 10,
-                              labelText: 'Description about request',
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Please tell us briefly about request.';
-                                }
-                                return null;
-                              },
-                            ),
-                          ],
-                        ),
+                      child: Image.asset(
+                        AppTheme.isLightTheme
+                            ? ConstanceData.h31
+                            : ConstanceData.dh31,
+                        height: 18,
                       ),
-                      SizedBox(height: 10),
-                    ],
-                  ),
-                ),
-                Container(
-                  height: 100,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppTheme.isLightTheme
-                            ? Color.fromARGB(255, 231, 231, 231)
-                            : Colors.transparent,
-                        blurRadius: 6.0,
-                        spreadRadius: 2.0,
-                        offset: Offset(0.0, 0.0),
-                      )
-                    ],
-                    color: Theme.of(context).cardColor,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(15),
-                      topRight: Radius.circular(15),
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(15),
-                    child: Row(
+                  Text(
+                    'New Request',
+                    style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                        fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text('Cancel',
+                        style: TextStyle(
+                            color: primaryColor,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13)),
+                  ),
+                ],
+              ),
+            ),
+
+            // ── Scrollable form ────────────────────────────────────────────
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        /*Image.asset(
-                    ConstanceData.h23,
-                    height: 49,
-                  ),*/
-                        SizedBox(width: 10),
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text("Edith Johnson",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold)),
-                            SizedBox(height: 5),
-                            /*Text("\$15-\$20/hr",
+                        // Header text
+                        Text('Setup a Request',
+                            style: Theme.of(context)
+                                .textTheme
+                                .displayLarge!
+                                .copyWith(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Choose your preferred schedule and describe what you need.',
                           style: Theme.of(context)
                               .textTheme
                               .displayLarge!
                               .copyWith(
                               fontSize: 12,
-                              color: Theme.of(context).disabledColor))*/
-                          ],
+                              color: Theme.of(context).disabledColor,
+                              height: 1.4),
                         ),
-                        Spacer(),
-                        InkWell(
-                          onTap: isSubmitting
-                              ? null
-                              : _submitRequest, // Prevents multiple taps
-                          child: Container(
-                            height: 45,
-                            width: 130,
-                            decoration: BoxDecoration(
-                              color: isSubmitting
-                                  ? Colors.grey
-                                  : Theme.of(context).primaryColor,
-                              borderRadius:
-                                  const BorderRadius.all(Radius.circular(15)),
+                        const SizedBox(height: 28),
+
+                        // ── SECTION: Days ────────────────────────────────
+                        _SectionLabel(label: 'Preferred Days'),
+                        const SizedBox(height: 10),
+                        _FieldCard(
+                          onTap: () => showDaysSheet(
+                              context, selectedDays, () => setState(() {})),
+                          child: Row(
+                            children: [
+                              Icon(Icons.calendar_today_outlined,
+                                  size: 18, color: primaryColor),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: selectedDays.isEmpty
+                                    ? Text('Tap to select days',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .displayLarge!
+                                        .copyWith(
+                                        fontSize: 13,
+                                        color: Theme.of(context)
+                                            .disabledColor))
+                                    : Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: selectedDays
+                                      .map((d) => _DayChip(
+                                      label: d,
+                                      color: primaryColor))
+                                      .toList(),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right,
+                                  color: Theme.of(context).disabledColor,
+                                  size: 20),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+
+                        // ── SECTION: Time range ───────────────────────────
+                        _SectionLabel(label: 'Time Range'),
+                        const SizedBox(height: 10),
+                        // Responsive: side-by-side on wide, stacked on narrow
+                        LayoutBuilder(builder: (_, box) {
+                          final wide = box.maxWidth > 300;
+                          final cards = [
+                            _TimeCard(
+                              label: 'From',
+                              time: _fromTime.label,
+                              icon: Icons.wb_sunny_outlined,
+                              color: primaryColor,
+                              onTap: () async {
+                                final picked = await showHourPickerDialog(
+                                    context, _fromTime);
+                                if (picked != null) {
+                                  setState(() => _fromTime = picked);
+                                }
+                              },
                             ),
-                            child: Center(
-                              child: isSubmitting
-                                  ? const CircularProgressIndicator(
-                                      color: Colors
-                                          .white) // Show loading indicator
-                                  : Text(
-                                      "Submit",
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .displayLarge!
-                                          .copyWith(
-                                            fontSize: 12,
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                    ),
+                            _TimeCard(
+                              label: 'To',
+                              time: _toTime.label,
+                              icon: Icons.nights_stay_outlined,
+                              color: primaryColor,
+                              onTap: () async {
+                                final picked = await showHourPickerDialog(
+                                    context, _toTime);
+                                if (picked != null) {
+                                  setState(() => _toTime = picked);
+                                }
+                              },
+                            ),
+                          ];
+                          if (wide) {
+                            return Row(
+                              children: [
+                                Expanded(child: cards[0]),
+                                const SizedBox(width: 12),
+                                Expanded(child: cards[1]),
+                              ],
+                            );
+                          }
+                          return Column(
+                              children: [cards[0], const SizedBox(height: 12), cards[1]]);
+                        }),
+
+                        const SizedBox(height: 20),
+
+                        // ── SECTION: Description ──────────────────────────
+                        _SectionLabel(label: 'Request Description'),
+                        const SizedBox(height: 10),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white10 : Colors.grey.shade50,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isDark
+                                  ? Colors.white12
+                                  : Colors.grey.shade200,
+                            ),
+                          ),
+                          child: TextField(
+                            controller: _descriptionController,
+                            maxLines: 5,
+                            style: Theme.of(context)
+                                .textTheme
+                                .displayLarge!
+                                .copyWith(fontSize: 13, height: 1.5),
+                            decoration: InputDecoration(
+                              hintText:
+                              'Describe what kind of care is needed, any special requirements, etc.',
+                              hintStyle: TextStyle(
+                                  color: Theme.of(context).disabledColor,
+                                  fontSize: 13),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.all(16),
                             ),
                           ),
                         ),
+
+                        const SizedBox(height: 32),
                       ],
                     ),
                   ),
                 ),
-                SizedBox(height: 10),
+              ),
+            ),
+
+            // ── Bottom submit bar ──────────────────────────────────────────
+            _BottomBar(
+              receiverUid: widget.receiverUid,
+              isSubmitting: isSubmitting,
+              onSubmit: _submitRequest,
+              safeBottom: safeBottom,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Small reusable widgets ────────────────────────────────────────────────────
+
+class _SectionLabel extends StatelessWidget {
+  final String label;
+  const _SectionLabel({required this.label});
+  @override
+  Widget build(BuildContext context) => Text(
+    label,
+    style: Theme.of(context).textTheme.displayLarge!.copyWith(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: Theme.of(context).disabledColor,
+    ),
+  );
+}
+
+class _FieldCard extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  const _FieldCard({required this.child, this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final isDark = !AppTheme.isLightTheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white10 : Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+              color: isDark ? Colors.white12 : Colors.grey.shade200),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _TimeCard extends StatelessWidget {
+  final String label;
+  final String time;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _TimeCard({
+    required this.label,
+    required this.time,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = !AppTheme.isLightTheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white10 : Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+              color: isDark ? Colors.white12 : Colors.grey.shade200),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 16, color: color),
+            ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: Theme.of(context)
+                        .textTheme
+                        .displayLarge!
+                        .copyWith(
+                        fontSize: 11,
+                        color: Theme.of(context).disabledColor)),
+                const SizedBox(height: 2),
+                Text(time,
+                    style: Theme.of(context)
+                        .textTheme
+                        .displayLarge!
+                        .copyWith(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
               ],
-            );
-          }),
+            ),
+            const Spacer(),
+            Icon(Icons.edit_outlined,
+                size: 16, color: Theme.of(context).disabledColor),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DayChip extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _DayChip({required this.label, required this.color});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding:
+    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withOpacity(0.12),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(label,
+        style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: color)),
+  );
+}
+
+/// Bottom bar: streams the caregiver's name from Firestore
+class _BottomBar extends StatelessWidget {
+  final String receiverUid;
+  final bool isSubmitting;
+  final VoidCallback onSubmit;
+  final double safeBottom;
+
+  const _BottomBar({
+    required this.receiverUid,
+    required this.isSubmitting,
+    required this.onSubmit,
+    required this.safeBottom,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final primaryColor = Theme.of(context).primaryColor;
+    final isDark = !AppTheme.isLightTheme;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 14, 20, safeBottom + 14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        boxShadow: [
+          BoxShadow(
+            color:
+            isDark ? Colors.transparent : Colors.black.withOpacity(0.06),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+        borderRadius:
+        const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Row(
+            children: [
+              // Caregiver info
+              Expanded(
+                child: FutureBuilder<DocumentSnapshot>(
+                  future: FirebaseFirestore.instance
+                      .collection('caregiver-info')
+                      .doc(receiverUid)
+                      .get(),
+                  builder: (_, snap) {
+                    String name = 'Caregiver';
+                    String role = 'Professional Caregiver';
+                    if (snap.hasData && snap.data!.exists) {
+                      final d =
+                      snap.data!.data() as Map<String, dynamic>;
+                      name = d['fullName'] ?? name;
+                      final skills =
+                      (d['userProfessional']?['skill'] as List?);
+                      if (skills != null && skills.isNotEmpty) {
+                        role = skills.first['name'] ?? role;
+                      }
+                    }
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name,
+                            style: Theme.of(context)
+                                .textTheme
+                                .displayLarge!
+                                .copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 2),
+                        Text(role,
+                            style: Theme.of(context)
+                                .textTheme
+                                .displayLarge!
+                                .copyWith(
+                                fontSize: 11,
+                                color: Theme.of(context).disabledColor)),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 16),
+              // Submit button
+              InkWell(
+                onTap: isSubmitting ? null : onSubmit,
+                borderRadius: BorderRadius.circular(14),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  decoration: BoxDecoration(
+                    color: isSubmitting ? Colors.grey : primaryColor,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Center(
+                    child: isSubmitting
+                        ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2.5))
+                        : const Text('Submit',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

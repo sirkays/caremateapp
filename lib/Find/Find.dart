@@ -228,15 +228,17 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
     if (currentList.isEmpty && !_isFetching) return Center(child: Text("No results found"));
 
     if (screenWidth > 900) {
+      // --- TABLET VIEW FIX ---
       return Column(
         children: [
           Expanded(
             child: GridView.builder(
               controller: controller,
               padding: EdgeInsets.zero,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                childAspectRatio: 1.15,
+              // THE FIX: Use MaxCrossAxisExtent and lock the height with mainAxisExtent
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 350, // The maximum width a single card can stretch to
+                mainAxisExtent: 165,     // THE MAGIC FIX: Locks the card height exactly so no extra space is added
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
               ),
@@ -250,6 +252,7 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
         ],
       );
     } else {
+      // --- MOBILE VIEW (Remains 100% untouched) ---
       return Column(
         children: [
           Expanded(
@@ -267,6 +270,7 @@ class _FindScreenState extends State<FindScreen> with TickerProviderStateMixin {
       );
     }
   }
+
 
   Widget _buildLoadMoreButton() {
     return Padding(

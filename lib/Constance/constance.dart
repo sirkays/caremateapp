@@ -6,6 +6,7 @@ var secondaryColorString = '#FFFFFF';
 class ConstanceData {
   static String bseImageUrl = 'assets/images/';
   static String logo = bseImageUrl + "logo.png";
+
   static String logo2 = bseImageUrl + "logo_transparent.png";
   static String llogo = bseImageUrl + "llogo.png";
   static String verification_needed = bseImageUrl + "verification_needed.jpg";
@@ -261,4 +262,5 @@ class ConstanceData {
   static String e03 = bseImageUrl + "charming_use.jpeg";
 
   static String history = bseImageUrl + "history.png";
+  static String icon3 = bseImageUrl + "icon-removebg.png";
 }

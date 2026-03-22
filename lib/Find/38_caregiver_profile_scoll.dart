@@ -10,9 +10,296 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+// ─────────────────────────────────────────────
+// Shimmer helper — reusable animated placeholder
+// ─────────────────────────────────────────────
+class _ShimmerBox extends StatefulWidget {
+  final double width;
+  final double height;
+  final double borderRadius;
+
+  const _ShimmerBox({
+    required this.width,
+    required this.height,
+    this.borderRadius = 8,
+  });
+
+  @override
+  State<_ShimmerBox> createState() => _ShimmerBoxState();
+}
+
+class _ShimmerBoxState extends State<_ShimmerBox>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+  late Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+    _anim = Tween<double>(begin: 0.3, end: 0.9).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = !AppTheme.isLightTheme;
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (_, __) => Opacity(
+        opacity: _anim.value,
+        child: Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            color: isDark ? Colors.white12 : Colors.grey.shade300,
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────
+// Full skeleton that mirrors the real layout
+// ─────────────────────────────────────────────
+class _ProfileSkeleton extends StatelessWidget {
+  const _ProfileSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.of(context).size.height;
+    final screenWidth = MediaQuery.of(context).size.width;
+
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      bottomNavigationBar: _buildBottomSkeleton(context, screenWidth),
+      body: Stack(
+        children: [
+          // ── Hero image placeholder ──
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: screenHeight * 0.35,
+            child: _ShimmerBox(
+              width: double.infinity,
+              height: screenHeight * 0.35,
+              borderRadius: 0,
+            ),
+          ),
+
+          // ── Back button placeholder ──
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 10,
+            left: 16,
+            child: _ShimmerBox(width: 38, height: 38, borderRadius: 19),
+          ),
+
+          // ── Content card ──
+          Positioned(
+            top: screenHeight * 0.30,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(25)),
+              ),
+              child: SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                padding:
+                const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Tabs
+                    Row(
+                      children: [
+                        _ShimmerBox(width: 70, height: 14, borderRadius: 6),
+                        const SizedBox(width: 25),
+                        _ShimmerBox(width: 60, height: 14, borderRadius: 6),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    _ShimmerBox(
+                        width: 70, height: 2, borderRadius: 2), // tab underline
+                    const SizedBox(height: 25),
+
+                    // "About me" section
+                    _ShimmerBox(width: 100, height: 16, borderRadius: 6),
+                    const SizedBox(height: 12),
+                    _ShimmerBox(
+                        width: screenWidth - 40, height: 12, borderRadius: 6),
+                    const SizedBox(height: 8),
+                    _ShimmerBox(
+                        width: screenWidth - 80, height: 12, borderRadius: 6),
+                    const SizedBox(height: 8),
+                    _ShimmerBox(
+                        width: screenWidth - 60, height: 12, borderRadius: 6),
+                    const SizedBox(height: 8),
+                    _ShimmerBox(
+                        width: (screenWidth - 40) * 0.7,
+                        height: 12,
+                        borderRadius: 6),
+                    const SizedBox(height: 25),
+
+                    Divider(color: Colors.grey.withOpacity(0.2)),
+                    const SizedBox(height: 20),
+
+                    // "Special Experience" section
+                    _ShimmerBox(width: 150, height: 16, borderRadius: 6),
+                    const SizedBox(height: 15),
+                    ..._skillSkeletonRows(screenWidth),
+
+                    const SizedBox(height: 20),
+                    Divider(color: Colors.grey.withOpacity(0.2)),
+                    const SizedBox(height: 20),
+
+                    // "Trust and Safety" section
+                    _ShimmerBox(width: 130, height: 16, borderRadius: 6),
+                    const SizedBox(height: 15),
+                    ..._badgeSkeletonRows(),
+
+                    const SizedBox(height: 20),
+                    Divider(color: Colors.grey.withOpacity(0.2)),
+                    const SizedBox(height: 20),
+
+                    // "Education" section
+                    _ShimmerBox(width: 100, height: 16, borderRadius: 6),
+                    const SizedBox(height: 12),
+                    _ShimmerBox(
+                        width: screenWidth * 0.55, height: 12, borderRadius: 6),
+                    const SizedBox(height: 8),
+                    _ShimmerBox(
+                        width: screenWidth * 0.65, height: 12, borderRadius: 6),
+                    const SizedBox(height: 8),
+                    _ShimmerBox(
+                        width: screenWidth * 0.35, height: 12, borderRadius: 6),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _skillSkeletonRows(double screenWidth) {
+    return List.generate(
+      3,
+          (i) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          children: [
+            const _ShimmerBox(width: 16, height: 16, borderRadius: 8),
+            const SizedBox(width: 10),
+            _ShimmerBox(
+                width: screenWidth * (0.4 + i * 0.08), height: 12, borderRadius: 6),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _badgeSkeletonRows() {
+    return List.generate(
+      2,
+          (_) => Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Row(
+          children: [
+            const _ShimmerBox(width: 40, height: 40, borderRadius: 8),
+            const SizedBox(width: 15),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                _ShimmerBox(width: 120, height: 12, borderRadius: 6),
+                SizedBox(height: 6),
+                _ShimmerBox(width: 70, height: 10, borderRadius: 6),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomSkeleton(BuildContext context, double screenWidth) {
+    return Container(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 15,
+        bottom: MediaQuery.of(context).padding.bottom + 15,
+      ),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.isLightTheme
+                ? Colors.black12
+                : Colors.transparent,
+            blurRadius: 10,
+            offset: const Offset(0, -5),
+          ),
+        ],
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Rating row
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: const [
+              _ShimmerBox(width: 18, height: 18, borderRadius: 4),
+              SizedBox(width: 8),
+              _ShimmerBox(width: 30, height: 14, borderRadius: 6),
+              SizedBox(width: 8),
+              _ShimmerBox(width: 90, height: 14, borderRadius: 6),
+            ],
+          ),
+          const SizedBox(height: 15),
+          // Action buttons
+          Row(
+            children: [
+              Expanded(
+                child: _ShimmerBox(
+                    width: double.infinity, height: 45, borderRadius: 15),
+              ),
+              const SizedBox(width: 15),
+              Expanded(
+                child: _ShimmerBox(
+                    width: double.infinity, height: 45, borderRadius: 15),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────
+// Main screen
+// ─────────────────────────────────────────────
 class CaregiverProfileScollScreen extends StatefulWidget {
   final String receiverUid;
-  // Add this to accept recipient's UID
 
   const CaregiverProfileScollScreen({super.key, required this.receiverUid});
 
@@ -31,7 +318,25 @@ class _CaregiverProfileScollScreenState
   String? requestId;
   bool isSubscriptionExpired = false;
 
+  // ── NEW: tracks whether initial data is ready ──
+  bool _isPageLoading = true;
+
   final PageController _pageController = PageController();
+
+  @override
+  void initState() {
+    super.initState();
+    _initPage();
+  }
+
+  /// Runs both async calls in parallel and marks the page ready once done.
+  Future<void> _initPage() async {
+    await Future.wait([
+      _checkCaregiverStatus(),
+      _checkExistingRequest(),
+    ]);
+    if (mounted) setState(() => _isPageLoading = false);
+  }
 
   Future<void> _checkExistingRequest() async {
     String? currentUserId = FirebaseAuth.instance.currentUser?.uid;
@@ -40,41 +345,31 @@ class _CaregiverProfileScollScreenState
     QuerySnapshot requestSnapshot = await FirebaseFirestore.instance
         .collection('requests')
         .where('senderUid', isEqualTo: currentUserId)
-        .where('receiverUid',
-            isEqualTo: widget.receiverUid) // Ensuring only active requests
+        .where('receiverUid', isEqualTo: widget.receiverUid)
         .limit(1)
         .get();
 
     if (requestSnapshot.docs.isNotEmpty) {
-      setState(() {
-        requestId = requestSnapshot.docs.first.id;
-      });
+      if (mounted) setState(() => requestId = requestSnapshot.docs.first.id);
     }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _checkCaregiverStatus();
-    _checkExistingRequest();
   }
 
   Future<void> _checkCaregiverStatus() async {
     String? currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUserId == null) return;
 
-    if (currentUserId != null) {
-      DocumentSnapshot doc = await FirebaseFirestore.instance
-          .collection('caregiver-info')
-          .doc(currentUserId)
-          .get();
+    DocumentSnapshot doc = await FirebaseFirestore.instance
+        .collection('caregiver-info')
+        .doc(currentUserId)
+        .get();
 
+    if (mounted) {
       setState(() {
         _isCaregiver = doc.exists;
         if (_isCaregiver) {
           var snapshot = doc.data() as Map<String, dynamic>;
-          _username =
-              snapshot['fullName'] ?? ''; // Default to empty string if null
-          _email = snapshot['email'] ?? ''; // Default to empty string if null
+          _username = snapshot['fullName'] ?? '';
+          _email = snapshot['email'] ?? '';
         }
       });
     }
@@ -91,11 +386,10 @@ class _CaregiverProfileScollScreenState
 
     if (!userDoc.exists ||
         !userDoc.data()!.containsKey('userSubscriptionExpireDate')) {
-      return true; // Treat as expired if no date
+      return true;
     }
 
     final expiryTimestamp = userDoc['userSubscriptionExpireDate'];
-
     if (expiryTimestamp == null) return true;
 
     DateTime expiryDate = expiryTimestamp.toDate();
@@ -104,474 +398,112 @@ class _CaregiverProfileScollScreenState
 
   @override
   Widget build(BuildContext context) {
+    // ── Show skeleton until data is ready ──
+    if (_isPageLoading) return const _ProfileSkeleton();
+
+    final screenHeight = MediaQuery.of(context).size.height;
+
     return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      bottomNavigationBar: _buildBottomNavigationBar(),
       body: Stack(
         children: [
-          // Add the image at the top of the screen
-          InkWell(
-            onTap: () {
-              // your existing tap logic
-            },
+          // Fixed Image Header
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: screenHeight * 0.35,
             child: FutureBuilder<DocumentSnapshot>(
               future: FirebaseFirestore.instance
                   .collection('Users')
-                  .doc(widget.receiverUid) // make sure you have userId in scope
+                  .doc(widget.receiverUid)
                   .get(),
               builder: (context, snap) {
                 if (snap.connectionState == ConnectionState.waiting) {
-                  return SizedBox(
-                    width: MediaQuery.of(context).size.width,
-                    height: 80,
-                    child: const Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (!snap.hasData || !snap.data!.exists) {
-                  // fallback to the asset if no document
-                  return Image.asset(
-                    AppTheme.isLightTheme
-                        ? ConstanceData.e03
-                        : ConstanceData.e03,
-                    fit: BoxFit.fill,
-                    width: MediaQuery.of(context).size.width,
+                  return _ShimmerBox(
+                    width: double.infinity,
+                    height: screenHeight * 0.35,
+                    borderRadius: 0,
                   );
                 }
 
-                final data = snap.data!.data() as Map<String, dynamic>;
-                final url = data['profileImageUrl'] as String?;
+                String? url;
+                if (snap.hasData && snap.data!.exists) {
+                  url = (snap.data!.data()
+                  as Map<String, dynamic>)['profileImageUrl'] as String?;
+                }
+
                 if (url != null && url.isNotEmpty) {
-                  return Image.network(
-                    url,
-                    fit: BoxFit.fill,
-                    width: MediaQuery.of(context).size.width,
-                  );
+                  return Image.network(url, fit: BoxFit.cover);
                 } else {
-                  // still no URL? show the asset
-                  return Image.asset(
-                    AppTheme.isLightTheme
-                        ? ConstanceData.e03
-                        : ConstanceData.e03,
-                    fit: BoxFit.fill,
-                    width: MediaQuery.of(context).size.width,
-                  );
+                  return Image.asset(ConstanceData.e03, fit: BoxFit.cover);
                 }
               },
             ),
           ),
 
+          // Back Button
           Positioned(
-            top: MediaQuery.of(context).padding.top +
-                20, // Adjust top padding for status bar
-            left: 16, // Adjust left padding
+            top: MediaQuery.of(context).padding.top + 10,
+            left: 16,
             child: InkWell(
-              onTap: () {
-                Navigator.pop(context);
-              },
-              child: Image.asset(
-                AppTheme.isLightTheme ? ConstanceData.h31 : ConstanceData.dh31,
-                height: 25,
+              onTap: () => Navigator.pop(context),
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: const BoxDecoration(
+                    color: Colors.black26, shape: BoxShape.circle),
+                child: Image.asset(
+                  AppTheme.isLightTheme
+                      ? ConstanceData.h31
+                      : ConstanceData.dh31,
+                  height: 20,
+                ),
               ),
             ),
           ),
-          // Existing content
-          Padding(
-            padding: EdgeInsets.only(
-                left: 0,
-                right: 0,
-                top: MediaQuery.of(context).padding.top +
-                    20 +
-                    MediaQuery.of(context).size.height *
-                        0.3, // Adjust the top padding to account for the image
-                bottom: MediaQuery.of(context).padding.bottom + 16),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 20,
-                ),
-                Container(
-                  color: Colors.white,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.only(left: 20, right: 20, top: 10),
+
+          // Main Content Container
+          Positioned(
+            top: screenHeight * 0.30,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(25)),
+              ),
+              child: Column(
+                children: [
+                  const SizedBox(height: 15),
+                  // Tabs
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.start,
                       children: [
-                        InkWell(
-                          onTap: () {
-                            setState(() {
-                              _pageController.jumpToPage(0);
-                              pageNumber = 0;
-                            });
-                          },
-                          child: Column(
-                            children: [
-                              Text("SUMMARY",
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .displayLarge!
-                                      .copyWith(
-                                          fontSize: 12,
-                                          color: pageNumber == 0
-                                              ? Theme.of(context).primaryColor
-                                              : Theme.of(context)
-                                                  .disabledColor)),
-                              SizedBox(
-                                height: 5,
-                              ),
-                              Container(
-                                  height: 2,
-                                  width: 40,
-                                  color: pageNumber == 0
-                                      ? Theme.of(context).primaryColor
-                                      : AppTheme.isLightTheme
-                                          ? Colors.white
-                                          : Colors.black),
-                            ],
-                          ),
-                        ),
-                        SizedBox(
-                          width: 20,
-                        ),
-                        InkWell(
-                          onTap: () {
-                            setState(() {
-                              _pageController.jumpToPage(2);
-                              pageNumber = 2;
-                            });
-                          },
-                          child: Column(
-                            children: [
-                              Text("REVIEWS",
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .displayLarge!
-                                      .copyWith(
-                                        fontSize: 12,
-                                        color: pageNumber == 2
-                                            ? Theme.of(context).primaryColor
-                                            : Theme.of(context).disabledColor,
-                                      )),
-                              SizedBox(
-                                height: 5,
-                              ),
-                              Container(
-                                  height: 2,
-                                  width: 40,
-                                  color: pageNumber == 2
-                                      ? Theme.of(context).primaryColor
-                                      : AppTheme.isLightTheme
-                                          ? Colors.white
-                                          : Colors.black),
-                            ],
-                          ),
-                        )
+                        _buildTabButton("SUMMARY", 0),
+                        const SizedBox(width: 20),
+                        _buildTabButton("REVIEWS", 2),
                       ],
                     ),
                   ),
-                ),
-                Expanded(
-                  child: PageView(
-                    controller: _pageController,
-                    onPageChanged: (value) {
-                      setState(() {
-                        pageNumber = value;
-                      });
-                    },
-                    children: [
-                      onBoardin1(),
-                      onBoardin3(),
-                    ],
+                  const SizedBox(height: 10),
+                  // Page View
+                  Expanded(
+                    child: PageView(
+                      controller: _pageController,
+                      onPageChanged: (value) =>
+                          setState(() => pageNumber = value),
+                      children: [
+                        onBoardin1(),
+                        onBoardin3(),
+                      ],
+                    ),
                   ),
-                ),
-                SizedBox(
-                  height: 10,
-                ),
-              ],
-            ),
-          ),
-          // Bottom container
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Container(
-              height: 100,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.isLightTheme
-                        ? Color.fromARGB(255, 231, 231, 231)
-                        : Colors.transparent,
-                    blurRadius: 6.0,
-                    spreadRadius: 2.0,
-                    offset: Offset(0.0, 0.0),
-                  )
                 ],
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(15),
-                    topRight: Radius.circular(15)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          StreamBuilder<QuerySnapshot>(
-                            stream: FirebaseFirestore.instance
-                                .collection('user_feedback')
-                                .where('caregiver_uid',
-                                    isEqualTo: widget.receiverUid)
-                                .orderBy('created_at', descending: true)
-                                .snapshots(),
-                            builder: (context, snapshot) {
-                              if (snapshot.connectionState ==
-                                  ConnectionState.waiting) {
-                                return Center(
-                                    /*child: CircularProgressIndicator()*/);
-                              }
-                              if (!snapshot.hasData ||
-                                  snapshot.data!.docs.isEmpty) {
-                                return Column(
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.center, // This centers the children horizontally
-                                      crossAxisAlignment: CrossAxisAlignment.center, // O
-                                      children: [
-                                        Image.asset(ConstanceData.h16,
-                                            height: 15),
-                                        Text("0.0",
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .displayLarge!
-                                                .copyWith(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                )),
-                                        Text(" ( 0 reviews)",
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .displayLarge!
-                                                .copyWith(
-                                                  fontSize: 12,
-                                                  color: Theme.of(context)
-                                                      .disabledColor,
-                                                )),
-                                      ],
-                                    ),
-                                  ],
-                                );
-                              }
-
-                              var remarks = snapshot.data!.docs;
-                              int totalRemarks = remarks.length;
-                              double totalRating = 0.0;
-
-                              for (var doc in remarks) {
-                                var remarkData =
-                                    doc.data() as Map<String, dynamic>;
-                                if (remarkData.containsKey('rating')) {
-                                  totalRating +=
-                                      (remarkData['rating'] as num).toDouble();
-                                }
-                              }
-                              double averageRating = totalRemarks > 0
-                                  ? totalRating / totalRemarks
-                                  : 0.0;
-
-                              return Column(
-
-                                children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center, // This centers the children horizontally
-                                    crossAxisAlignment: CrossAxisAlignment.center, // O
-                                    children: [
-                                      Image.asset(ConstanceData.h16,
-                                          height: 15),
-                                      Text(averageRating.toStringAsFixed(1),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .displayLarge!
-                                              .copyWith(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                              )),
-                                      Text(" ( $totalRemarks reviews)",
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .displayLarge!
-                                              .copyWith(
-                                                fontSize: 12,
-                                                color: Theme.of(context)
-                                                    .disabledColor,
-                                              )),
-                                    ],
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                      SizedBox(
-                        height: 6,
-                      ),
-                      _isCaregiver
-                          ? SizedBox.shrink()
-                          : FutureBuilder<bool>(
-                              future: checkIfSubscriptionExpired(),
-                              builder: (context, snapshot) {
-                                if (snapshot.connectionState ==
-                                    ConnectionState.waiting) {
-                                  return const Center();/*CircularProgressIndicator(
-                                    valueColor:
-                                    AlwaysStoppedAnimation<Color>(Colors.blue),
-                                  );*/
-                                }
-
-                                bool isSubscriptionExpired =
-                                    snapshot.data ?? true;
-
-                                return Row(
-                                  mainAxisAlignment: MainAxisAlignment.center, // This centers the children horizontally
-                                  crossAxisAlignment: CrossAxisAlignment.center, // O
-                                  children: [
-                                    if (isSubscriptionExpired)
-                                      InkWell(
-                                        onTap: () {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) => MakePaymentScreen(),
-                                            ),
-                                          );
-                                        },
-                                        child: Container(
-                                          height: 40,
-                                          width: 130,
-                                          decoration: BoxDecoration(
-                                            color:
-                                            Theme.of(context).primaryColor,
-                                            borderRadius:
-                                            const BorderRadius.all(
-                                                Radius.circular(15)),
-                                          ),
-                                          child: Center(
-                                            child: Text("Subscribe",
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .displayLarge!
-                                                  .copyWith(
-                                                fontSize: 12,
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      )
-
-                                    else ...[
-                                      InkWell(
-                                        onTap: () {
-                                          if (requestId != null) {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    RequestManagerScreen(
-                                                        requestId: requestId!),
-                                              ),
-                                            );
-                                          } else {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    RequestinterviewStep1PlanScreen(
-                                                        receiverUid:
-                                                            widget.receiverUid),
-                                              ),
-                                            );
-                                          }
-                                        },
-                                        child: Container(
-                                          height: 40,
-                                          width: 130,
-                                          decoration: BoxDecoration(
-                                            color:
-                                                Theme.of(context).primaryColor,
-                                            borderRadius:
-                                                const BorderRadius.all(
-                                                    Radius.circular(15)),
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              requestId != null
-                                                  ? "Manage Request"
-                                                  : "Send Request",
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .displayLarge!
-                                                  .copyWith(
-                                                    fontSize: 12,
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      InkWell(
-                                        onTap: () {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) =>
-                                                  MessagesChatScreenAlt(
-                                                fullName: _username,
-                                                receiverEmail: _email,
-                                                receiverID: widget.receiverUid,
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                        child: Container(
-                                          height: 40,
-                                          width: 130,
-                                          decoration: BoxDecoration(
-                                            color:
-                                                Theme.of(context).primaryColor,
-                                            borderRadius:
-                                                const BorderRadius.all(
-                                                    Radius.circular(15)),
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              "Chat",
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .displayLarge!
-                                                  .copyWith(
-                                                    fontSize: 12,
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    ]
-                                  ],
-                                );
-                              },
-                            ),
-                    ],
-                  ),
-                ),
               ),
             ),
           ),
@@ -580,6 +512,243 @@ class _CaregiverProfileScollScreenState
     );
   }
 
+  Widget _buildTabButton(String title, int pageIndex) {
+    bool isSelected = pageNumber == pageIndex;
+    return InkWell(
+      onTap: () {
+        setState(() {
+          _pageController.jumpToPage(pageIndex);
+          pageNumber = pageIndex;
+        });
+      },
+      child: Column(
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.displayLarge!.copyWith(
+              fontSize: 12,
+              fontWeight:
+              isSelected ? FontWeight.bold : FontWeight.normal,
+              color: isSelected
+                  ? Theme.of(context).primaryColor
+                  : Theme.of(context).disabledColor,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Container(
+            height: 2,
+            width: 40,
+            color: isSelected
+                ? Theme.of(context).primaryColor
+                : Colors.transparent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomNavigationBar() {
+    return Container(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 15,
+        bottom: MediaQuery.of(context).padding.bottom + 15,
+      ),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.isLightTheme
+                ? Colors.black12
+                : Colors.transparent,
+            blurRadius: 10,
+            offset: const Offset(0, -5),
+          )
+        ],
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildBottomRatingStream(),
+          const SizedBox(height: 15),
+          if (!_isCaregiver)
+            FutureBuilder<bool>(
+              future: checkIfSubscriptionExpired(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _ShimmerBox(
+                                width: double.infinity,
+                                height: 45,
+                                borderRadius: 15),
+                          ),
+                          const SizedBox(width: 15),
+                          Expanded(
+                            child: _ShimmerBox(
+                                width: double.infinity,
+                                height: 45,
+                                borderRadius: 15),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                bool isSubscriptionExpired = snapshot.data ?? true;
+
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Row(
+                      children: [
+                        if (isSubscriptionExpired)
+                          Expanded(
+                            child: _buildActionButton(
+                              "Subscribe",
+                                  () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => MakePaymentScreen()),
+                              ),
+                            ),
+                          )
+                        else ...[
+                          Expanded(
+                            child: _buildActionButton(
+                              requestId != null
+                                  ? "Manage Request"
+                                  : "Send Request",
+                                  () {
+                                if (requestId != null) {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => RequestManagerScreen(
+                                          requestId: requestId!),
+                                    ),
+                                  );
+                                } else {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          RequestinterviewStep1PlanScreen(
+                                              receiverUid: widget.receiverUid),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 15),
+                          Expanded(
+                            child: _buildActionButton(
+                              "Chat",
+                                  () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => MessagesChatScreenAlt(
+                                    fullName: _username,
+                                    receiverEmail: _email,
+                                    receiverID: widget.receiverUid,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ]
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionButton(String text, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 45,
+        decoration: BoxDecoration(
+          color: Theme.of(context).primaryColor,
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8.0),
+              child: Text(
+                text,
+                style: const TextStyle(
+                    fontSize: 14,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomRatingStream() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('user_feedback')
+          .where('caregiver_uid', isEqualTo: widget.receiverUid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        int totalRemarks =
+        snapshot.hasData ? snapshot.data!.docs.length : 0;
+        double averageRating = 0.0;
+
+        if (totalRemarks > 0) {
+          double totalRating = 0.0;
+          for (var doc in snapshot.data!.docs) {
+            var data = doc.data() as Map<String, dynamic>;
+            if (data.containsKey('rating')) {
+              totalRating += (data['rating'] as num).toDouble();
+            }
+          }
+          averageRating = totalRating / totalRemarks;
+        }
+
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Image.asset(ConstanceData.h16, height: 18),
+            const SizedBox(width: 5),
+            Text(
+              averageRating.toStringAsFixed(1),
+              style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                  fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              " ( $totalRemarks reviews)",
+              style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                  fontSize: 14,
+                  color: Theme.of(context).disabledColor),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ─── TAB 1: SUMMARY ───
   Widget onBoardin1() {
     return FutureBuilder<DocumentSnapshot>(
       future: FirebaseFirestore.instance
@@ -587,522 +756,347 @@ class _CaregiverProfileScollScreenState
           .doc(widget.receiverUid)
           .get(),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
-          return Center(child: CircularProgressIndicator());
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return _buildSummaryContentSkeleton();
         }
         if (!snapshot.hasData || !snapshot.data!.exists) {
-          return Center(child: Text("No data found"));
+          return const Center(child: Text("No data found"));
         }
 
         var data = snapshot.data!.data() as Map<String, dynamic>;
-        return Container(
-          color: Colors.white,
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.only(
-                    left: 10,
-                    right: 10,
-                    top: 16,
-                    bottom: MediaQuery.of(context).padding.bottom + 16,
-                  ),
+
+        return ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          children: [
+            Text("About me",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            Text(
+              data["userInfo"]["aboutYou"] ?? "No description available",
+              style: Theme.of(context)
+                  .textTheme
+                  .displayLarge!
+                  .copyWith(fontSize: 12, height: 1.5),
+            ),
+            const SizedBox(height: 20),
+            const Divider(),
+            const SizedBox(height: 20),
+            Text("Special Experience",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 15),
+            ...List.generate(
+              (data['userProfessional']['skill'] as List?)?.length ?? 0,
+                  (index) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text("About me",
+                    Icon(Icons.check_circle,
+                        size: 16,
+                        color: Theme.of(context).primaryColor),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        data['userProfessional']['skill']?[index]['name'] ??
+                            "N/A",
                         style: Theme.of(context)
                             .textTheme
                             .displayLarge!
-                            .copyWith(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
-                    SizedBox(height: 10),
-                    Text(
-                        data["userInfo"]["aboutYou"] ??
-                            "No description available",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(fontSize: 12)),
-                    SizedBox(height: 10),
-
-                    /*Divider(),
-                  SizedBox(height: 30),
-                  Text("Ratings",
-                      style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
-                  SizedBox(height: 10),
-
-                  Row(
-                    children: [
-                      Text("\$${data['min_rate'] ?? 0} - \$${data['max_rate'] ?? 0} per hour",
-                          style: Theme.of(context)
-                              .textTheme
-                              .displayLarge!
-                              .copyWith(fontSize: 14)),
-                    ],
-                  ),*/
-
-                    /*Divider(),
-                  SizedBox(height: 30),
-                  Text("General Availability",
-                      style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
-                  SizedBox(height: 20),
-                  Text(data["availability"] ?? "No availability info",
-                      style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                          fontSize: 12)),
-
-                  SizedBox(height: 10),*/
-                    Divider(),
-                    SizedBox(height: 30),
-                    Text("Special Experience",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
-                    SizedBox(height: 20),
-                    ...List.generate(
-                      (data['userProfessional']['skill'] as List?)?.length ?? 0,
-                      (index) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          data['userProfessional']['skill']?[index]['name'] ??
-                              "N/A", // Access 'name' inside each skill map
-                          style: Theme.of(context)
-                              .textTheme
-                              .displayLarge!
-                              .copyWith(fontSize: 12),
-                        ),
+                            .copyWith(fontSize: 12),
                       ),
                     ),
-                    SizedBox(height: 10),
-                    SizedBox(
-                      height: 20,
-                    ),
-                    if ((data['checks']?['background'] ?? '0') == '1' ||
-                        (data['checks']?['vehicle'] ?? '0') == '1' ||
-                        (data['checks']?['first_aid'] ?? '0') == '1' ||
-                        (data['checks']?['cpr'] ?? '0') == '1') ...[
-                      Divider(),
-                      Text("Trust and Safety",
-                          style: Theme.of(context)
-                              .textTheme
-                              .displayLarge!
-                              .copyWith(
-                                  fontSize: 16, fontWeight: FontWeight.bold)),
-                    ],
-                    if ((data['checks']?['background'] ?? '0') == '1') ...[
-                      sem(ConstanceData.a25, "Background Check"),
-                      SizedBox(
-                        height: 20,
-                      ),
-                    ],
-                    if ((data['checks']?['vehicle'] ?? '0') == '1') ...[
-                      sem(ConstanceData.a36, "Vehicle records check"),
-                      SizedBox(
-                        height: 20,
-                      ),
-                    ],
-                    if ((data['checks']?['first_aid'] ?? '0') == '1') ...[
-                      sem(ConstanceData.a37, "First aid certification"),
-                      SizedBox(
-                        height: 20,
-                      ),
-                    ],
-                    if ((data['checks']?['cpr'] ?? '0') == '1') ...[
-                      sem(ConstanceData.a38, "CPR certification"),
-                      SizedBox(
-                        height: 20,
-                      ),
-                    ],
-                    Text("Education",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
-                    SizedBox(height: 10),
-                    Text(
-                        "Course: ${data["userEducation"]["course"]}" ??
-                            "No education info",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(fontSize: 12)),
-                    SizedBox(height: 5),
-                    Text(
-                        "University: ${data["userEducation"]["university"]}" ??
-                            "No education info",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(fontSize: 12)),
-                    SizedBox(height: 5),
-                    Text(
-                        "Year: ${data["userEducation"]["year"]}" ??
-                            "No education info",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(fontSize: 12)),
-                    SizedBox(height: 10),
-                    Divider(),
-                    SizedBox(height: 30),
-                    Text("Languages",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
-                    SizedBox(height: 10),
-                    Text(
-                        data["otherInfoData"]["languagesSpoken"] ??
-                            "No languages listed",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(fontSize: 12)),
-                    SizedBox(height: 10),
-                    SizedBox(height: 80),
                   ],
                 ),
               ),
+            ),
+            if ((data['checks']?['background'] ?? '0') == '1' ||
+                (data['checks']?['vehicle'] ?? '0') == '1' ||
+                (data['checks']?['first_aid'] ?? '0') == '1' ||
+                (data['checks']?['cpr'] ?? '0') == '1') ...[
+              const SizedBox(height: 10),
+              const Divider(),
+              const SizedBox(height: 20),
+              Text("Trust and Safety",
+                  style: Theme.of(context)
+                      .textTheme
+                      .displayLarge!
+                      .copyWith(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 15),
             ],
-          ),
+            if ((data['checks']?['background'] ?? '0') == '1')
+              sem(ConstanceData.a25, "Background Check"),
+            if ((data['checks']?['vehicle'] ?? '0') == '1')
+              sem(ConstanceData.a36, "Vehicle records check"),
+            if ((data['checks']?['first_aid'] ?? '0') == '1')
+              sem(ConstanceData.a37, "First aid certification"),
+            if ((data['checks']?['cpr'] ?? '0') == '1')
+              sem(ConstanceData.a38, "CPR certification"),
+            const Divider(),
+            const SizedBox(height: 20),
+            Text("Education",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            Text("Course: ${data["userEducation"]["course"] ?? 'N/A'}",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 12)),
+            const SizedBox(height: 5),
+            Text(
+                "University: ${data["userEducation"]["university"] ?? 'N/A'}",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 12)),
+            const SizedBox(height: 5),
+            Text("Year: ${data["userEducation"]["year"] ?? 'N/A'}",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 12)),
+            const SizedBox(height: 20),
+            const Divider(),
+            const SizedBox(height: 20),
+            Text("Languages",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            Text(
+              data["otherInfoData"]["languagesSpoken"] ??
+                  "No languages listed",
+              style: Theme.of(context)
+                  .textTheme
+                  .displayLarge!
+                  .copyWith(fontSize: 12),
+            ),
+            const SizedBox(height: 40),
+          ],
         );
       },
     );
   }
 
+  /// Inline skeleton for the Summary tab content area
+  Widget _buildSummaryContentSkeleton() {
+    final w = MediaQuery.of(context).size.width - 40;
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      physics: const NeverScrollableScrollPhysics(),
+      children: [
+        _ShimmerBox(width: 90, height: 16, borderRadius: 6),
+        const SizedBox(height: 12),
+        _ShimmerBox(width: w, height: 12, borderRadius: 6),
+        const SizedBox(height: 8),
+        _ShimmerBox(width: w * 0.85, height: 12, borderRadius: 6),
+        const SizedBox(height: 8),
+        _ShimmerBox(width: w * 0.9, height: 12, borderRadius: 6),
+        const SizedBox(height: 8),
+        _ShimmerBox(width: w * 0.6, height: 12, borderRadius: 6),
+        const SizedBox(height: 25),
+        Divider(color: Colors.grey.withOpacity(0.2)),
+        const SizedBox(height: 20),
+        _ShimmerBox(width: 150, height: 16, borderRadius: 6),
+        const SizedBox(height: 15),
+        ...List.generate(
+          3,
+              (i) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(children: [
+              const _ShimmerBox(width: 16, height: 16, borderRadius: 8),
+              const SizedBox(width: 10),
+              _ShimmerBox(
+                  width: w * (0.45 + i * 0.07), height: 12, borderRadius: 6),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Divider(color: Colors.grey.withOpacity(0.2)),
+        const SizedBox(height: 20),
+        _ShimmerBox(width: 110, height: 16, borderRadius: 6),
+        const SizedBox(height: 15),
+        ...List.generate(
+          2,
+              (_) => Padding(
+            padding: const EdgeInsets.only(bottom: 15),
+            child: Row(children: [
+              const _ShimmerBox(width: 40, height: 40, borderRadius: 8),
+              const SizedBox(width: 15),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
+                _ShimmerBox(width: 120, height: 12, borderRadius: 6),
+                SizedBox(height: 6),
+                _ShimmerBox(width: 70, height: 10, borderRadius: 6),
+              ]),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ─── TAB 2: REVIEWS ───
   Widget onBoardin3() {
-    return Container(
-      color: Colors.white,
-      child: ListView(
-        padding: EdgeInsets.only(
-            left: 10, bottom: MediaQuery.of(context).padding.bottom + 16),
-        children: [
-          Column(
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text("Reviews",
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(fontSize: 16, fontWeight: FontWeight.bold)),
+            _buildBottomRatingStream(),
+          ],
+        ),
+        const SizedBox(height: 25),
+        StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance
+              .collection('user_feedback')
+              .where('caregiver_uid', isEqualTo: widget.receiverUid)
+              .orderBy('created_at', descending: true)
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return _buildReviewsSkeleton();
+            }
+            if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(20.0),
+                  child: Text("No reviews available.",
+                      style: TextStyle(color: Colors.grey)),
+                ),
+              );
+            }
+
+            var remarks = snapshot.data!.docs;
+
+            return ListView.separated(
+              itemCount: remarks.length,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              separatorBuilder: (context, index) =>
+              const Divider(height: 30),
+              itemBuilder: (context, index) {
+                var remarkData =
+                remarks[index].data() as Map<String, dynamic>;
+                return com3(
+                  ConstanceData.a48,
+                  remarkData['fullName'] ?? "Anonymous",
+                  (remarkData['rating'] ?? 0.0).toString(),
+                  (remarkData['created_at'] as Timestamp)
+                      .toDate()
+                      .toString()
+                      .split(' ')[0],
+                  remarkData['remark'] ?? "No remark",
+                );
+              },
+            );
+          },
+        ),
+        const SizedBox(height: 40),
+      ],
+    );
+  }
+
+  /// Skeleton for the Reviews tab
+  Widget _buildReviewsSkeleton() {
+    final w = MediaQuery.of(context).size.width - 40;
+    return Column(
+      children: List.generate(
+        3,
+            (i) => Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                height: 5,
-              ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text("Reviews",
-                          style: Theme.of(context)
-                              .textTheme
-                              .displayLarge!
-                              .copyWith(
-                                  fontSize: 16, fontWeight: FontWeight.bold)),
-                      SizedBox(
-                        height: 5,
-                      ),
-                      StreamBuilder<QuerySnapshot>(
-                        stream: FirebaseFirestore.instance
-                            .collection('user_feedback')
-                            .where('caregiver_uid',
-                                isEqualTo: widget.receiverUid)
-                            .orderBy('created_at', descending: true)
-                            .snapshots(),
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return Center(child: CircularProgressIndicator());
-                          }
-                          if (!snapshot.hasData ||
-                              snapshot.data!.docs.isEmpty) {
-                            return Column(
-                              children: [
-                                // Show default values if no reviews exist
-                                Row(
-                                  children: [
-                                    Image.asset(ConstanceData.h16, height: 15),
-                                    Text("0.0",
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayLarge!
-                                            .copyWith(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.bold,
-                                            )),
-                                    Text(" ( 0 reviews)",
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayLarge!
-                                            .copyWith(
-                                              fontSize: 12,
-                                              color: Theme.of(context)
-                                                  .disabledColor,
-                                            )),
-                                  ],
-                                ),
-                              ],
-                            );
-                          }
-
-                          var remarks = snapshot.data!.docs;
-
-                          // Compute total count
-                          int totalRemarks = remarks.length;
-
-                          // Compute overall rating
-                          double totalRating = 0.0;
-                          for (var doc in remarks) {
-                            var remarkData = doc.data() as Map<String, dynamic>;
-                            if (remarkData.containsKey('rating')) {
-                              totalRating +=
-                                  (remarkData['rating'] as num).toDouble();
-                            }
-                          }
-                          double averageRating = totalRemarks > 0
-                              ? totalRating / totalRemarks
-                              : 0.0;
-
-                          return Column(
-                            children: [
-                              // Display overall rating & total remarks
-                              Row(
-                                children: [
-                                  Image.asset(ConstanceData.h16, height: 15),
-                                  Text(averageRating.toStringAsFixed(1),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .displayLarge!
-                                          .copyWith(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                          )),
-                                  Text(" ( $totalRemarks reviews)",
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .displayLarge!
-                                          .copyWith(
-                                            fontSize: 12,
-                                            color:
-                                                Theme.of(context).disabledColor,
-                                          )),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ],
-                  ),
+                  Row(children: [
+                    const _ShimmerBox(width: 45, height: 45, borderRadius: 22),
+                    const SizedBox(width: 15),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      _ShimmerBox(
+                          width: w * 0.3, height: 13, borderRadius: 6),
+                      const SizedBox(height: 6),
+                      _ShimmerBox(
+                          width: w * 0.18, height: 11, borderRadius: 6),
+                    ]),
+                  ]),
+                  _ShimmerBox(width: 70, height: 12, borderRadius: 6),
                 ],
               ),
-              SizedBox(
-                height: 30,
-              ),
-              FutureBuilder<DocumentSnapshot>(
-                  future: FirebaseFirestore.instance
-                      .collection('caregiver-info')
-                      .doc(widget
-                          .receiverUid) // Assuming `receiverUid` is the caregiver's ID
-                      .get(),
-                  builder: (context, caregiverSnapshot) {
-                    if (caregiverSnapshot.connectionState ==
-                        ConnectionState.waiting) {
-                      return Center(child: CircularProgressIndicator());
-                    }
-
-                    if (!caregiverSnapshot.hasData ||
-                        !caregiverSnapshot.data!.exists) {
-                      return Center(child: Text("Caregiver not found"));
-                    }
-
-                    // Extract full name
-                    var caregiverData =
-                        caregiverSnapshot.data!.data() as Map<String, dynamic>;
-
-                    return StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('user_feedback')
-                          .where('caregiver_uid', isEqualTo: widget.receiverUid)
-                          .orderBy('created_at', descending: true)
-                          .snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                                ConnectionState.waiting &&
-                            !snapshot.hasData) {
-                          return Center(child: CircularProgressIndicator());
-                        }
-                        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                          return Center(child: Text("No reviews available."));
-                        }
-
-                        var remarks = snapshot.data!.docs;
-
-                        return ListView.builder(
-                          padding: EdgeInsets.all(16),
-                          itemCount: remarks.length,
-                          shrinkWrap: true, // Prevents unbounded height issue
-                          physics:
-                              NeverScrollableScrollPhysics(), // Disables inner scrolling
-                          itemBuilder: (context, index) {
-                            var remarkData =
-                                remarks[index].data() as Map<String, dynamic>;
-                            return com3(
-                              ConstanceData
-                                  .a48, // You can update this dynamically if needed
-                              remarkData['fullName'],
-                              remarkData['rating'].toString(),
-                              (remarkData['created_at'] as Timestamp)
-                                  .toDate()
-                                  .toString()
-                                  .split(' ')[0],
-                              remarkData['remark'] ??
-                                  "No remark", // Format date
-                            );
-                          },
-                        );
-                      },
-                    );
-                  }),
-              SizedBox(
-                height: 80,
-              ),
+              const SizedBox(height: 12),
+              _ShimmerBox(width: w, height: 12, borderRadius: 6),
+              const SizedBox(height: 7),
+              _ShimmerBox(width: w * 0.75, height: 12, borderRadius: 6),
+              if (i < 2) const Divider(height: 30),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  // ─── Helper Widgets ───
+
+  Widget sem(String img, String tex) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          Image.asset(img, height: 40),
+          const SizedBox(width: 15),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tex,
+                  style: Theme.of(context)
+                      .textTheme
+                      .displayLarge!
+                      .copyWith(
+                      fontSize: 12, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 5),
+              Text("Completed",
+                  style: Theme.of(context)
+                      .textTheme
+                      .displayLarge!
+                      .copyWith(
+                      fontSize: 10,
+                      color: Theme.of(context).disabledColor)),
+            ],
+          )
         ],
       ),
     );
   }
 
-  Widget com(String tex) {
-    return Row(
-      children: [
-        CircleAvatar(
-          radius: 3,
-          backgroundColor: AppTheme.isLightTheme ? Colors.black : Colors.white,
-        ),
-        SizedBox(
-          width: 10,
-        ),
-        Expanded(
-          child: Text(tex,
-              style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 14,
-                  )),
-        )
-      ],
-    );
-  }
-
-  Widget sem(String img, String tex) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.start,
-      children: [
-        Image.asset(
-          img,
-          height: 40,
-        ),
-        SizedBox(
-          width: 10,
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(tex,
-                style: Theme.of(context)
-                    .textTheme
-                    .displayLarge!
-                    .copyWith(fontSize: 12, fontWeight: FontWeight.bold)),
-            SizedBox(
-              height: 5,
-            ),
-            Text("Completed",
-                style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 10, color: Theme.of(context).disabledColor))
-          ],
-        )
-      ],
-    );
-  }
-
-  Widget com2(String tex1, String tex2) {
-    return Container(
-      decoration: BoxDecoration(
-        color:
-            AppTheme.isLightTheme ? HexColor("#D6FFE7") : HexColor("#3A3A3C"),
-        borderRadius: BorderRadius.all(
-          Radius.circular(15),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(15),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(tex1,
-                    style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: HexColor("#0EAD69"))),
-                SizedBox(
-                  height: 5,
-                ),
-                Text(tex2,
-                    style: Theme.of(context)
-                        .textTheme
-                        .displayLarge!
-                        .copyWith(fontSize: 12, color: HexColor("#0EAD69"))),
-              ],
-            ),
-            Spacer(),
-            Container(
-              height: 50,
-              width: 50,
-              decoration: BoxDecoration(
-                color: AppTheme.isLightTheme
-                    ? Colors.white
-                    : Theme.of(context).primaryColor,
-                borderRadius: BorderRadius.all(
-                  Radius.circular(15),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Image.asset(
-                    AppTheme.isLightTheme
-                        ? ConstanceData.a42
-                        : ConstanceData.da42,
-                    height: 30,
-                  ),
-                ],
-              ),
-            )
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget com3(
-      String img, String tex1, String tex2, String tex3, String remark) {
+  Widget com3(String img, String tex1, String tex2, String tex3,
+      String remark) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Stack(
-          alignment: Alignment.bottomRight,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Row(
               children: [
-                Image.asset(
-                  img,
-                  height: 50,
-                ),
-                SizedBox(
-                  width: 20,
-                ),
+                Image.asset(img, height: 45),
+                const SizedBox(width: 15),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1111,22 +1105,20 @@ class _CaregiverProfileScollScreenState
                             .textTheme
                             .displayLarge!
                             .copyWith(
-                                fontSize: 14, fontWeight: FontWeight.bold)),
-                    SizedBox(
-                      height: 5,
-                    ),
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 5),
                     Row(
                       children: [
-                        Image.asset(
-                          ConstanceData.h16,
-                          height: 15,
-                        ),
+                        Image.asset(ConstanceData.h16, height: 13),
+                        const SizedBox(width: 4),
                         Text(tex2,
                             style: Theme.of(context)
                                 .textTheme
                                 .displayLarge!
                                 .copyWith(
-                                    fontSize: 12, fontWeight: FontWeight.bold)),
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold)),
                       ],
                     )
                   ],
@@ -1134,38 +1126,20 @@ class _CaregiverProfileScollScreenState
               ],
             ),
             Text(tex3,
-                style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 12, color: Theme.of(context).disabledColor)),
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(
+                    fontSize: 12,
+                    color: Theme.of(context).disabledColor)),
           ],
         ),
-        SizedBox(
-          height: 15,
-        ),
+        const SizedBox(height: 15),
         Text(remark,
-            style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                  fontSize: 14,
-                )),
-        SizedBox(
-          height: 20,
-        ),
-        /*Row(
-          children: [
-            Text("Reply",
-                style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 14, color: Theme.of(context).primaryColor)),
-            SizedBox(
-              width: 50,
-            ),
-            Text("Report",
-                style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 14, color: Theme.of(context).disabledColor)),
-            Spacer(),
-            Image.asset(
-              ConstanceData.h13,
-              height: 20,
-            )
-          ],
-        ),*/
+            style: Theme.of(context)
+                .textTheme
+                .displayLarge!
+                .copyWith(fontSize: 13, height: 1.4)),
       ],
     );
   }

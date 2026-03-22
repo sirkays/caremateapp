@@ -1,1085 +1,1046 @@
 // ignore_for_file: prefer_const_constructors, file_names
 
 import 'dart:math';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:caremate/Constance/constance.dart';
 import 'package:caremate/Constance/theme.dart';
 import 'package:caremate/Find/request_status.dart';
-import 'package:caremate/More/86_more_my_post_detail.dart';
 import 'package:caremate/More/make_payment.dart';
 import 'package:caremate/auth/auth_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart' as database;
+import 'package:firebase_database/firebase_database.dart' as rtdb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:shimmer/shimmer.dart';
 
+// ─── Shimmer box ──────────────────────────────────────────────────────────────
+class _Shimmer extends StatefulWidget {
+  final double width;
+  final double height;
+  final double radius;
+  final bool circle;
+  const _Shimmer({
+    required this.width,
+    required this.height,
+    this.radius = 8,
+    this.circle = false,
+  });
+
+  @override
+  State<_Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<_Shimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1100))
+      ..repeat(reverse: true);
+    _anim = Tween<double>(begin: 0.25, end: 0.85)
+        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = !AppTheme.isLightTheme;
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (_, __) => Opacity(
+        opacity: _anim.value,
+        child: Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            color: isDark ? Colors.white12 : Colors.grey.shade300,
+            shape: widget.circle ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius: widget.circle
+                ? null
+                : BorderRadius.circular(widget.radius),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Status colours ───────────────────────────────────────────────────────────
+extension _StatusExt on String {
+  Color get bg {
+    switch (this) {
+      case 'active':   return const Color(0xFFE8F5E9);
+      case 'pending':  return const Color(0xFFFFF3E0);
+      default:         return const Color(0xFFFFEBEE);
+    }
+  }
+  Color get fg {
+    switch (this) {
+      case 'active':   return const Color(0xFF2E7D32);
+      case 'pending':  return const Color(0xFFE65100);
+      default:         return const Color(0xFFC62828);
+    }
+  }
+  String get display =>
+      isEmpty ? '' : '${this[0].toUpperCase()}${substring(1)}';
+}
+
+// ─── Screen ───────────────────────────────────────────────────────────────────
 class MoreMyPostScreen extends StatefulWidget {
   final String page;
-  const MoreMyPostScreen({super.key, this.page = "1"});
+  const MoreMyPostScreen({super.key, this.page = '1'});
 
   @override
   State<MoreMyPostScreen> createState() => _MoreMyPostScreenState();
 }
 
-class _MoreMyPostScreenState extends State<MoreMyPostScreen> {
+class _MoreMyPostScreenState extends State<MoreMyPostScreen>
+    with SingleTickerProviderStateMixin {
   final AuthService _authService = AuthService();
-  final Map<String, String> _profileImageCache = {};
+  final Map<String, String?> _avatarCache = {};
 
-  String selectedFilter = "active";
-  bool isLoading = false;
-  int _visibleCount = 3;
-  bool _hasMore = true;
+  String _filter = 'active';
+  int _visibleCount = 5;
+  late final TabController _tabCtrl;
 
-  void _loadMore() {
-    setState(() {
-      _visibleCount += 3;
-    });
+  static const _filters = ['active', 'pending', 'cancelled'];
+  static const _filterLabels = ['Active', 'Pending', 'Closed'];
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 3, vsync: this)
+      ..addListener(() {
+        if (!_tabCtrl.indexIsChanging) {
+          setState(() {
+            _filter = _filters[_tabCtrl.index];
+            _visibleCount = 5;
+          });
+        }
+      });
   }
 
-  Future<void> _handleTap(docUid) async {
-    setState(() {
-      isLoading = true;
-    });
-
-    //String? requestId = await getRequestId(userId, currentUid);
-
-    setState(() {
-      isLoading = false;
-    });
-
-    if (docUid != null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => RequestManagerScreen(
-            requestId: docUid,
-            page: widget.page,
-          ),
-        ),
-      );
-    } else {
-      // Handle the null requestId case
-    }
-  }
-  Future<bool> checkIfSubscriptionExpired() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return true;
-
-    final userDoc = await FirebaseFirestore.instance
-        .collection('Users')
-        .doc(user.uid)
-        .get();
-
-    if (!userDoc.exists) {
-      return true; // Treat as expired if no document
-    }
-
-    var data = userDoc.data()!;
-    if (data['userType'] == 'giver') {
-      return false; // Givers have an unexpired subscription
-    }
-
-    if (!data.containsKey('userSubscriptionExpireDate')) {
-      return true; // Treat as expired if no date
-    }
-
-    final expiryTimestamp = data['userSubscriptionExpireDate'];
-    if (expiryTimestamp == null) return true;
-
-    DateTime expiryDate = expiryTimestamp.toDate();
-    return expiryDate.isBefore(DateTime.now());
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    super.dispose();
   }
 
-  Stream<QuerySnapshot> _getFilteredQuery() {
-    String uid = _authService.getCurrentUser()!.uid;
-    CollectionReference requests =
-        FirebaseFirestore.instance.collection('requests');
-
-    // Query where receiverUid matches or senderUid matches
-    Query query = requests.where(Filter.or(
-      Filter("receiverUid", isEqualTo: uid),
-      Filter("senderUid", isEqualTo: uid),
-    ));
-
-    // Apply additional filtering based on selectedFilter
-    if (selectedFilter == 'active') {
-      query = query.where("status", isEqualTo: "active");
-    } else if (selectedFilter == 'pending') {
-      query = query.where("status", isEqualTo: "pending");
-    } else if (selectedFilter == "cancelled") {
-      query = query.where("status", isEqualTo: "cancelled");
-    }
-    // Return the filtered query as a stream
-    return query.snapshots();
-  }
-
-  String formatTimestamp(Timestamp timestamp) {
-    DateTime dateTime = timestamp.toDate(); // Convert Timestamp to DateTime
-    return DateFormat("EEE, MMM d").format(dateTime); // Format the date
-  }
-
-  Future<String?> getRequestId(String requestUid, String senderUid) async {
-    QuerySnapshot querySnapshot = await FirebaseFirestore.instance
+  // ── Helpers ────────────────────────────────────────────────────────────────
+  Stream<QuerySnapshot> get _stream {
+    final uid = _authService.getCurrentUser()!.uid;
+    Query q = FirebaseFirestore.instance
         .collection('requests')
-        .where('receiverUid', isEqualTo: requestUid)
-        .where('senderUid', isEqualTo: senderUid)
-        .get();
-
-    if (querySnapshot.docs.isNotEmpty) {
-      return querySnapshot
-          .docs.first.id; // Return the first matching document ID
-    } else {
-      return null; // Return null if no matching document is found
-    }
+        .where(Filter.or(
+      Filter('receiverUid', isEqualTo: uid),
+      Filter('senderUid', isEqualTo: uid),
+    ))
+        .where('status', isEqualTo: _filter);
+    return q.snapshots();
   }
 
-  // Helper to get profile image URL with caching
-  Future<String?> _getProfileImageUrl(String userId) async {
-    if (_profileImageCache.containsKey(userId)) {
-      return _profileImageCache[userId];
-    }
-
+  Future<String?> _avatar(String uid) async {
+    if (_avatarCache.containsKey(uid)) return _avatarCache[uid];
     try {
       final doc = await FirebaseFirestore.instance
           .collection('Users')
-          .doc(userId)
+          .doc(uid)
           .get();
-
       if (doc.exists) {
-        final data = doc.data() as Map<String, dynamic>;
-        final url = data['profileImageUrl'] as String?;
-        if (url != null && url.isNotEmpty) {
-          _profileImageCache[userId] = url;
-          return url;
-        }
+        final url = (doc.data() as Map)['profileImageUrl'] as String?;
+        return _avatarCache[uid] = (url?.isNotEmpty == true) ? url : null;
       }
-    } catch (e) {
-      print('Error fetching profile image: $e');
-    }
-
-    return null;
+    } catch (_) {}
+    return _avatarCache[uid] = null;
   }
+
+  Future<bool> _subscriptionExpired() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return true;
+    final doc = await FirebaseFirestore.instance
+        .collection('Users')
+        .doc(user.uid)
+        .get();
+    if (!doc.exists) return true;
+    final d = doc.data()!;
+    if (d['userType'] == 'giver') return false;
+    final ts = d['userSubscriptionExpireDate'] as Timestamp?;
+    return ts == null || ts.toDate().isBefore(DateTime.now());
+  }
+
+  String _fmt(Timestamp? ts) {
+    if (ts == null) return '—';
+    return DateFormat('EEE, MMM d').format(ts.toDate());
+  }
+
+  static const _dayKeys = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _dayLetters = {
+    'Mon': 'M', 'Tue': 'T', 'Wed': 'W',
+    'Thu': 'T', 'Fri': 'F', 'Sat': 'S', 'Sun': 'S',
+  };
+
+  // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final isDark = !AppTheme.isLightTheme;
+    final safePad = MediaQuery.of(context).padding;
+
     return Scaffold(
-      body: Padding(
-        padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: MediaQuery.of(context).padding.top + 20,
-            bottom: MediaQuery.of(context).padding.bottom + 16),
-        child: Stack(
-          alignment: Alignment.bottomRight,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
           children: [
-            Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    widget.page == '1'
-                        ? InkWell(
-                            onTap: () => Navigator.pop(context),
-                            child: Image.asset(
-                              AppTheme.isLightTheme
-                                  ? ConstanceData.h31
-                                  : ConstanceData.dh31,
-                              height: 25,
-                            ),
-                          )
-                        : SizedBox(),
-                    Text(
-                      "My Requests",
+            // ── Header ──────────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: Row(
+                children: [
+                  if (widget.page == '1')
+                    InkWell(
+                      onTap: () => Navigator.pop(context),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white10
+                              : Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Image.asset(
+                          AppTheme.isLightTheme
+                              ? ConstanceData.h31
+                              : ConstanceData.dh31,
+                          height: 18,
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 38),
+                  const Spacer(),
+                  Text('My Requests',
                       style: Theme.of(context)
                           .textTheme
                           .displayLarge!
-                          .copyWith(fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                    SizedBox(
-                      width: 30,
-                    ),
-                  ],
-                ),
-                SizedBox(
-                  height: 15,
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          selectedFilter = 'active';
-                        });
-                      },
-                      child: Text(
-                        "Active",
-                        style:
-                            Theme.of(context).textTheme.displayLarge!.copyWith(
-                                  fontSize: 12,
-                                  color: selectedFilter == 'active'
-                                      ? Theme.of(context).primaryColor
-                                      : Theme.of(context).disabledColor,
-                                ),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          selectedFilter = 'pending';
-                        });
-                      },
-                      child: Text(
-                        "Pending",
-                        style:
-                            Theme.of(context).textTheme.displayLarge!.copyWith(
-                                  fontSize: 12,
-                                  color: selectedFilter == 'pending'
-                                      ? Theme.of(context).primaryColor
-                                      : Theme.of(context).disabledColor,
-                                ),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          selectedFilter = 'cancelled';
-                        });
-                      },
-                      child: Text(
-                        "Closed",
-                        style:
-                            Theme.of(context).textTheme.displayLarge!.copyWith(
-                                  fontSize: 12,
-                                  color: selectedFilter == 'cancelled'
-                                      ? Theme.of(context).primaryColor
-                                      : Theme.of(context).disabledColor,
-                                ),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(
-                  height: 8,
-                ),
-                SizedBox(
-                  height: 30,
-                ),
-                StreamBuilder<QuerySnapshot>(
-                  stream: _getFilteredQuery(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting &&
-                        !snapshot.hasData) {
-                      // Wrapped in Expanded
-                      return Expanded(child: _buildSkeletonList());
-                    }
-                    if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                      // Wrapped in Expanded so it centers properly in the remaining space
-                      return Expanded(child: Center(child: Text("No results found")));
-                    }
-
-                    var requests = snapshot.data!.docs;
-                    final displayCount = min(_visibleCount, requests.length);
-                    _hasMore = requests.length > _visibleCount;
-
-                    return Expanded(
-                        child: ListView.builder(
-                            padding: EdgeInsets.zero,
-                            itemCount: _hasMore ? displayCount + 1 : displayCount,
-                            itemBuilder: (context, index) {
-                              if (index == displayCount) {
-                                return Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 16.0),
-                                  child: Center(
-                                    child: ElevatedButton(
-                                      onPressed: _loadMore,
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.blue,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(20),
-                                        ),
-                                      ),
-                                      child: Text('Load More'),
-                                    ),
-                                  ),
-                                );
-                              }
-                              var data = requests[index].data()
-                                  as Map<String, dynamic>;
-                              String userId = requests[index]['receiverUid'];
-                              String docUid = requests[index].id;
-
-                              String currentUid =
-                                  _authService.getCurrentUser()!.uid;
-                              List<String> preferredDays = List<String>.from(
-                                  data['preferredDays'] ?? []);
-
-                              Map<String, String> dayMap = {
-                                "Mon": "M",
-                                "Tue": "T",
-                                "Wed": "W",
-                                "Thu": "T",
-                                "Fri": "F",
-                                "Sat": "S",
-                                "Sun": "S",
-                              };
-
-                              List<String> allDays = [
-                                "Mon",
-                                "Tue",
-                                "Wed",
-                                "Thu",
-                                "Fri",
-                                "Sat",
-                                "Sun"
-                              ];
-
-                              return StreamBuilder<DocumentSnapshot>(
-                                stream: FirebaseFirestore.instance
-                                    .collection('Users')
-                                    .doc(userId)
-                                    .snapshots(), // Stream for real-time updates
-                                builder: (context, userSnapshot) {
-                                  if (userSnapshot.connectionState ==
-                                          ConnectionState.waiting &&
-                                      !snapshot.hasData) {
-                                    return Padding(
-                                      padding: const EdgeInsets.all(8.0),
-                                      child: Center(
-                                        /*child: CircularProgressIndicator(
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                  Colors.blue),
-                                        ),*/
-                                      ),
-                                    );
-                                  }
-                                  if (!userSnapshot.hasData ||
-                                      !userSnapshot.data!.exists) {
-                                    return Padding(
-                                      padding: const EdgeInsets.all(8.0),
-                                      child: Text("User not found"),
-                                    );
-                                  }
-
-                                  var userData = userSnapshot.data!.data()
-                                      as Map<String, dynamic>;
-
-                                  return StreamBuilder<DocumentSnapshot>(
-                                      stream: FirebaseFirestore.instance
-                                          .collection('caregiver-info')
-                                          .doc(userId)
-                                          .snapshots(), // Stream for real-time caregiver info
-                                      builder: (context, caregiverSnapshot) {
-                                        if (caregiverSnapshot.connectionState ==
-                                                ConnectionState.waiting &&
-                                            !snapshot.hasData) {
-                                          return Padding(
-                                            padding: const EdgeInsets.all(8.0),
-                                            child: Center(
-                                              /*child: CircularProgressIndicator(
-                                                valueColor:
-                                                    AlwaysStoppedAnimation<
-                                                        Color>(Colors.blue),
-                                              ),*/
-                                            ),
-                                          );
-                                        }
-                                        var caregiverData;
-                                        if (caregiverSnapshot.hasData &&
-                                            caregiverSnapshot.data!.exists) {
-                                          caregiverData =
-                                              caregiverSnapshot.data!.data()
-                                                  as Map<String, dynamic>;
-                                        } else {
-                                          return Padding(
-                                            padding: const EdgeInsets.all(8.0),
-                                            child: Center(
-                                                child:
-                                                    Text("No caregiver data")),
-                                          );
-                                        }
-                                        return Padding(
-                                          padding: const EdgeInsets.all(5.0),
-                                          child: InkWell(
-                                            onTap: () {
-                                            },
-                                            child: Container(
-                                              width: double.infinity,
-                                              decoration: BoxDecoration(
-                                                boxShadow: [
-                                                  BoxShadow(
-                                                    color: AppTheme.isLightTheme
-                                                        ? Color.fromARGB(
-                                                            255, 231, 231, 231)
-                                                        : Colors.transparent,
-                                                    blurRadius: 6.0,
-                                                    spreadRadius: 2.0,
-                                                    offset: Offset(0.0, 0.0),
-                                                  )
-                                                ],
-                                                color:
-                                                    Theme.of(context).cardColor,
-                                                borderRadius: BorderRadius.all(
-                                                    Radius.circular(15)),
-                                              ),
-                                              child: Padding(
-                                                padding:
-                                                    const EdgeInsets.all(10),
-                                                child: Column(
-                                                  children: [
-                                                    Row(
-                                                      children: [
-                                                        StreamBuilder<
-                                                            database
-                                                            .DatabaseEvent>(
-                                                          stream: database
-                                                              .FirebaseDatabase
-                                                              .instance
-                                                              .ref(
-                                                                  "users/$userId/status")
-                                                              .onValue,
-                                                          builder: (context,
-                                                              statusSnap) {
-                                                            final isOnline = statusSnap
-                                                                    .hasData &&
-                                                                statusSnap
-                                                                        .data
-                                                                        ?.snapshot
-                                                                        .value ==
-                                                                    "online";
-
-                                                            return FutureBuilder<String?>(
-                                                              future: _getProfileImageUrl(userId),
-                                                              builder: (context, imageSnapshot) {
-                                                                return Stack(
-                                                                  alignment: Alignment.bottomRight,
-                                                                  children: [
-                                                                    Padding(
-                                                                      padding: const EdgeInsets.all(2.0),
-                                                                      child: _buildProfileImage(imageSnapshot),
-                                                                    ),
-                                                                    if (isOnline)
-                                                                      Positioned(
-                                                                        right: 4,
-                                                                        bottom: 4,
-                                                                        child: CircleAvatar(
-                                                                          radius: 10,
-                                                                          backgroundColor: Colors.white,
-                                                                          child: Image.asset(
-                                                                            ConstanceData.h18,
-                                                                            height: 16,
-                                                                          ),
-                                                                        ),
-                                                                      ),
-                                                                  ],
-                                                                );
-                                                              },
-                                                            );
-                                                          },
-                                                        ),
-                                                        SizedBox(
-                                                          width: 10,
-                                                        ),
-                                                        Text(
-                                                            data['description']
-                                                                        .length >
-                                                                    35
-                                                                ? "${data['description'].substring(0, 35)}..."
-                                                                : data[
-                                                                    'description'],
-                                                            style: Theme.of(
-                                                                    context)
-                                                                .textTheme
-                                                                .displayLarge!
-                                                                .copyWith(
-                                                                    fontSize:
-                                                                        12,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .bold))
-                                                      ],
-                                                    ),
-                                                    SizedBox(
-                                                      height: 5,
-                                                    ),
-                                                    Divider(),
-                                                    SizedBox(
-                                                      height: 10,
-                                                    ),
-                                                    Row(
-                                                      children: [
-                                                        Image.asset(
-                                                          ConstanceData.b31,
-                                                          height: 15,
-                                                        ),
-                                                        SizedBox(
-                                                          width: 10,
-                                                        ),
-                                                        Text(
-                                                            userData['fullName']
-                                                                        .length >
-                                                                    45
-                                                                ? "${userData['fullName'].substring(0, 45)}..."
-                                                                : userData[
-                                                                    'fullName'],
-                                                            style: Theme.of(
-                                                                    context)
-                                                                .textTheme
-                                                                .displayLarge!
-                                                                .copyWith(
-                                                                    fontSize:
-                                                                        12,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .bold)),
-                                                      ],
-                                                    ),
-                                                    SizedBox(
-                                                      height: 10,
-                                                    ),
-                                                    Row(
-                                                      children: [
-                                                        Image.asset(
-                                                          ConstanceData.b32,
-                                                          height: 15,
-                                                        ),
-                                                        SizedBox(
-                                                          width: 10,
-                                                        ),
-                                                        Text(
-                                                            caregiverData['userInfo']
-                                                                            [
-                                                                            'address']
-                                                                        .length >
-                                                                    35
-                                                                ? "${caregiverData['userInfo']['address'].substring(0, 35)}..."
-                                                                : caregiverData[
-                                                                        'userInfo']
-                                                                    ['address'],
-                                                            style: Theme.of(
-                                                                    context)
-                                                                .textTheme
-                                                                .displayLarge!
-                                                                .copyWith(
-                                                                  fontSize: 12,
-                                                                )),
-                                                      ],
-                                                    ),
-                                                    SizedBox(
-                                                      height: 10,
-                                                    ),
-                                                    Row(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                        Image.asset(
-                                                          ConstanceData.b33,
-                                                          height: 15,
-                                                        ),
-                                                        SizedBox(
-                                                          width: 10,
-                                                        ),
-                                                        Column(
-                                                          crossAxisAlignment:
-                                                              CrossAxisAlignment
-                                                                  .start,
-                                                          children: [
-                                                            Text("CREATED",
-                                                                style: Theme.of(
-                                                                        context)
-                                                                    .textTheme
-                                                                    .displayLarge!
-                                                                    .copyWith(
-                                                                        fontSize:
-                                                                            12,
-                                                                        fontWeight:
-                                                                            FontWeight
-                                                                                .bold,
-                                                                        color: Theme.of(context)
-                                                                            .disabledColor)),
-                                                            SizedBox(
-                                                              height: 5,
-                                                            ),
-                                                            Text(
-                                                                formatTimestamp(
-                                                                    data[
-                                                                        'createdAt']),
-                                                                style: Theme.of(
-                                                                        context)
-                                                                    .textTheme
-                                                                    .displayLarge!
-                                                                    .copyWith(
-                                                                      fontSize:
-                                                                          12,
-                                                                    )),
-                                                          ],
-                                                        ),
-                                                        SizedBox(
-                                                          width: 40,
-                                                        ),
-                                                        Column(
-                                                          crossAxisAlignment:
-                                                              CrossAxisAlignment
-                                                                  .start,
-                                                          children: [
-                                                            Text("Hours",
-                                                                style: Theme.of(
-                                                                        context)
-                                                                    .textTheme
-                                                                    .displayLarge!
-                                                                    .copyWith(
-                                                                        fontSize:
-                                                                            12,
-                                                                        fontWeight:
-                                                                            FontWeight
-                                                                                .bold,
-                                                                        color: Theme.of(context)
-                                                                            .disabledColor)),
-                                                            SizedBox(
-                                                              height: 5,
-                                                            ),
-                                                            Text(
-                                                                "${data['fromTime']} - ${data['toTime']}",
-                                                                style: Theme.of(
-                                                                        context)
-                                                                    .textTheme
-                                                                    .displayLarge!
-                                                                    .copyWith(
-                                                                      fontSize:
-                                                                          12,
-                                                                    )),
-                                                          ],
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    SizedBox(
-                                                      height: 10,
-                                                    ),
-                                                    Row(
-                                                      children:
-                                                          allDays.expand((day) {
-                                                        bool isSelected =
-                                                            preferredDays
-                                                                .contains(day);
-                                                        return [
-                                                          Container(
-                                                            height: 20,
-                                                            width: 20,
-                                                            decoration:
-                                                                BoxDecoration(
-                                                              color: isSelected
-                                                                  ? HexColor(
-                                                                      "0EAD69") // Green for selected days
-                                                                  : (AppTheme
-                                                                          .isLightTheme
-                                                                      ? HexColor(
-                                                                          "#F0F0F0")
-                                                                      : HexColor(
-                                                                          "#8E8E93")), // Default color
-                                                              borderRadius:
-                                                                  BorderRadius
-                                                                      .all(Radius
-                                                                          .circular(
-                                                                              5)),
-                                                            ),
-                                                            child: Center(
-                                                              child: Text(
-                                                                dayMap[day] ??
-                                                                    "",
-                                                                style: Theme.of(
-                                                                        context)
-                                                                    .textTheme
-                                                                    .displayLarge!
-                                                                    .copyWith(
-                                                                      fontSize:
-                                                                          10,
-                                                                      color: isSelected
-                                                                          ? Colors
-                                                                              .white
-                                                                          : Theme.of(context)
-                                                                              .disabledColor,
-                                                                      fontWeight:
-                                                                          FontWeight
-                                                                              .bold,
-                                                                    ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                          SizedBox(width: 10),
-                                                        ];
-                                                      }).toList(),
-                                                    ),
-                                                    SizedBox(
-                                                      height: 15,
-                                                    ),
-                                                    Row(
-                                                      mainAxisAlignment:
-                                                          MainAxisAlignment
-                                                              .center,
-                                                      children: [
-                                                        SizedBox(
-                                                          width: 20,
-                                                        ),
-                                                        FutureBuilder<bool>(
-                                                          future: checkIfSubscriptionExpired(),
-                                                          builder: (context, snapshot) {
-                                                            if (snapshot.connectionState ==
-                                                                ConnectionState.waiting) {
-                                                              return Center(); /*const CircularProgressIndicator(
-                                                                valueColor:
-                                                                AlwaysStoppedAnimation<Color>(Colors.blue),
-                                                              );*/
-                                                            }
-
-                                                            bool isSubscriptionExpired =
-                                                                snapshot.data ?? true;
-
-                                                            return Row(
-                                                              children: [
-                                                                if (isSubscriptionExpired)
-                                                                  InkWell(
-                                                                    onTap: () {
-                                                                      Navigator.push(
-                                                                        context,
-                                                                        MaterialPageRoute(
-                                                                          builder: (_) => MakePaymentScreen(),
-                                                                        ),
-                                                                      );
-                                                                    },
-                                                                    child: Container(
-                                                                      height: 40,
-                                                                      width: 130,
-                                                                      decoration: BoxDecoration(
-                                                                        color:
-                                                                        Theme.of(context).primaryColor,
-                                                                        borderRadius:
-                                                                        const BorderRadius.all(
-                                                                            Radius.circular(15)),
-                                                                      ),
-                                                                      child: Center(
-                                                                        child: Text("Subscribe",
-                                                                          style: Theme.of(context)
-                                                                              .textTheme
-                                                                              .displayLarge!
-                                                                              .copyWith(
-                                                                            fontSize: 12,
-                                                                            color: Colors.white,
-                                                                            fontWeight: FontWeight.bold,
-                                                                          ),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  )
-
-                                                                else ...[
-                                                                  InkWell(
-                                                                    onTap: () async {
-                                                                      await _handleTap(
-                                                                          docUid);
-                                                                    },
-                                                                    child: Container(
-                                                                      height: 35,
-                                                                      width: 120,
-                                                                      decoration:
-                                                                      BoxDecoration(
-                                                                        color: AppTheme
-                                                                            .isLightTheme
-                                                                            ? HexColor(
-                                                                            "53D0EC")
-                                                                            : HexColor(
-                                                                            "53D0EC"),
-                                                                        borderRadius: BorderRadius
-                                                                            .all(Radius
-                                                                            .circular(
-                                                                            10)),
-                                                                      ),
-                                                                      child: Center(
-                                                                        child: isLoading
-                                                                            ? Container()/*CircularProgressIndicator(
-                                                                          color: Colors
-                                                                              .white,
-                                                                          strokeWidth:
-                                                                          1.0,
-                                                                        )*/
-                                                                            : Text(
-                                                                          "View",
-                                                                          style: Theme.of(
-                                                                              context)
-                                                                              .textTheme
-                                                                              .displayLarge!
-                                                                              .copyWith(
-                                                                              fontSize: 10,
-                                                                              color: Colors.white,
-                                                                              fontWeight: FontWeight.bold),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                ]
-                                                              ],
-                                                            );
-                                                          },
-                                                        ),
-
-                                                      ],
-                                                    ),
-                                                    SizedBox(
-                                                      height: 5,
-                                                    )
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        );
-                                      });
-                                },
-                              );
-                            }));
-                  },
-                ),
-              ],
+                          .copyWith(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold)),
+                  const Spacer(),
+                  const SizedBox(width: 38),
+                ],
+              ),
             ),
-            /*Image.asset(
-              ConstanceData.b52,
-              height: 80,
-            )*/
+
+            const SizedBox(height: 16),
+
+            // ── Tab bar ──────────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Container(
+                height: 44,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white10
+                      : Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: TabBar(
+                  controller: _tabCtrl,
+                  indicator: BoxDecoration(
+                    color: Theme.of(context).primaryColor,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  labelColor: Colors.white,
+                  unselectedLabelColor:
+                  Theme.of(context).disabledColor,
+                  labelStyle: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold),
+                  unselectedLabelStyle:
+                  const TextStyle(fontSize: 12),
+                  dividerColor: Colors.transparent,
+                  tabs: _filterLabels
+                      .map((l) => Tab(text: l))
+                      .toList(),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // ── List ─────────────────────────────────────────────────────
+            Expanded(
+              child: StreamBuilder<QuerySnapshot>(
+                stream: _stream,
+                builder: (context, snap) {
+                  if (snap.connectionState ==
+                      ConnectionState.waiting &&
+                      !snap.hasData) {
+                    return _SkeletonList();
+                  }
+                  if (!snap.hasData ||
+                      snap.data!.docs.isEmpty) {
+                    return _EmptyState(filter: _filter);
+                  }
+
+                  final docs = snap.data!.docs;
+                  final show = min(_visibleCount, docs.length);
+                  final hasMore = docs.length > _visibleCount;
+
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      final cols = constraints.maxWidth < 600
+                          ? 1
+                          : constraints.maxWidth < 900
+                          ? 2
+                          : 3;
+
+                      if (cols == 1) {
+                        // Phone: plain vertical list
+                        return ListView.builder(
+                          padding: EdgeInsets.fromLTRB(
+                              16, 4, 16, safePad.bottom + 24),
+                          itemCount: hasMore ? show + 1 : show,
+                          itemBuilder: (context, i) {
+                            if (i == show) {
+                              return _LoadMoreButton(
+                                  onTap: () => setState(
+                                          () => _visibleCount += 5));
+                            }
+                            return _RequestCard(
+                              doc: docs[i],
+                              avatar: _avatar,
+                              subscriptionExpired: _subscriptionExpired,
+                              fmt: _fmt,
+                              dayKeys: _dayKeys,
+                              dayLetters: _dayLetters,
+                              page: widget.page,
+                            );
+                          },
+                        );
+                      }
+
+                      // Tablet / large screen: Wrap so each card sizes
+                      // to its own content — no fixed aspect ratio waste.
+                      const gap = 14.0;
+                      const hPad = 16.0;
+                      final itemW = (constraints.maxWidth -
+                          hPad * 2 -
+                          gap * (cols - 1)) /
+                          cols;
+
+                      final cardItems = List.generate(show, (i) {
+                        return SizedBox(
+                          width: itemW,
+                          child: _RequestCard(
+                            doc: docs[i],
+                            avatar: _avatar,
+                            subscriptionExpired: _subscriptionExpired,
+                            fmt: _fmt,
+                            dayKeys: _dayKeys,
+                            dayLetters: _dayLetters,
+                            page: widget.page,
+                          ),
+                        );
+                      });
+
+                      return SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                            hPad, 4, hPad, safePad.bottom + 24),
+                        child: Column(
+                          children: [
+                            Wrap(
+                              spacing: gap,
+                              runSpacing: gap,
+                              children: cardItems,
+                            ),
+                            if (hasMore) ...[
+                              const SizedBox(height: 8),
+                              _LoadMoreButton(
+                                  onTap: () => setState(
+                                          () => _visibleCount += 5)),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Request card ─────────────────────────────────────────────────────────────
+class _RequestCard extends StatelessWidget {
+  final QueryDocumentSnapshot doc;
+  final Future<String?> Function(String) avatar;
+  final Future<bool> Function() subscriptionExpired;
+  final String Function(Timestamp?) fmt;
+  final List<String> dayKeys;
+  final Map<String, String> dayLetters;
+  final String page;
+
+  const _RequestCard({
+    required this.doc,
+    required this.avatar,
+    required this.subscriptionExpired,
+    required this.fmt,
+    required this.dayKeys,
+    required this.dayLetters,
+    required this.page,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final data = doc.data() as Map<String, dynamic>;
+    final isDark = !AppTheme.isLightTheme;
+    final primary = Theme.of(context).primaryColor;
+    final receiverUid = data['receiverUid'] as String? ?? '';
+    final status = data['status'] as String? ?? '';
+    final preferredDays =
+    List<String>.from(data['preferredDays'] ?? []);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: isDark
+                  ? Colors.transparent
+                  : Colors.black.withOpacity(0.06),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            // ── Top: avatar + description + status ────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Avatar with online dot
+                  _AvatarCell(
+                      uid: receiverUid, avatar: avatar),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment:
+                      CrossAxisAlignment.start,
+                      children: [
+                        // Description
+                        Text(
+                          _truncate(
+                              data['description'] ?? '', 60),
+                          style: Theme.of(context)
+                              .textTheme
+                              .displayLarge!
+                              .copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              height: 1.4),
+                        ),
+                        const SizedBox(height: 8),
+                        // Caregiver name row
+                        StreamBuilder<DocumentSnapshot>(
+                          stream: FirebaseFirestore.instance
+                              .collection('Users')
+                              .doc(receiverUid)
+                              .snapshots(),
+                          builder: (_, us) {
+                            final name = us.hasData &&
+                                us.data!.exists
+                                ? (us.data!.data()
+                            as Map)['fullName']
+                                ?.toString() ??
+                                '—'
+                                : '—';
+                            return Row(children: [
+                              Icon(Icons.person_outline_rounded,
+                                  size: 14,
+                                  color: Theme.of(context)
+                                      .disabledColor),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  _truncate(name, 30),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displayLarge!
+                                      .copyWith(
+                                      fontSize: 12,
+                                      color: Theme.of(context)
+                                          .disabledColor),
+                                ),
+                              ),
+                            ]);
+                          },
+                        ),
+                        const SizedBox(height: 4),
+                        // Address row
+                        StreamBuilder<DocumentSnapshot>(
+                          stream: FirebaseFirestore.instance
+                              .collection('caregiver-info')
+                              .doc(receiverUid)
+                              .snapshots(),
+                          builder: (_, cs) {
+                            String addr = '—';
+                            if (cs.hasData && cs.data!.exists) {
+                              final raw = cs.data!.data() as Map<String, dynamic>;
+                              final userInfo = raw['userInfo'] as Map<String, dynamic>?;
+                              addr = userInfo?['address']?.toString() ?? '—';
+                            }
+                            return Row(children: [
+                              Icon(
+                                  Icons.location_on_outlined,
+                                  size: 14,
+                                  color: Theme.of(context)
+                                      .disabledColor),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  _truncate(addr, 35),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displayLarge!
+                                      .copyWith(
+                                      fontSize: 12,
+                                      color: Theme.of(context)
+                                          .disabledColor),
+                                ),
+                              ),
+                            ]);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Status badge
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: status.bg,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(status.display,
+                        style: TextStyle(
+                            color: status.fg,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 12),
+            Divider(
+                height: 1,
+                indent: 14,
+                endIndent: 14,
+                color: isDark
+                    ? Colors.white10
+                    : Colors.grey.shade100),
+            const SizedBox(height: 12),
+
+            // ── Meta row: date + hours ────────────────────────────
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  _MetaPill(
+                    icon: Icons.calendar_today_outlined,
+                    label: fmt(data['createdAt'] as Timestamp?),
+                    color: primary,
+                  ),
+                  const SizedBox(width: 8),
+                  _MetaPill(
+                    icon: Icons.access_time_rounded,
+                    label:
+                    '${data['fromTime'] ?? '—'} – ${data['toTime'] ?? '—'}',
+                    color: Colors.teal,
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // ── Day tiles ─────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: dayKeys.map((d) {
+                  final on = preferredDays.contains(d);
+                  // Each tile is 1/7th of available width minus card padding
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: on
+                          ? primary
+                          : (isDark
+                          ? Colors.white10
+                          : Colors.grey.shade100),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Center(
+                      child: Text(
+                        dayLetters[d] ?? '',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: on
+                              ? Colors.white
+                              : Theme.of(context).disabledColor,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // ── Action button ─────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: FutureBuilder<bool>(
+                future: subscriptionExpired(),
+                builder: (context, snap) {
+                  if (snap.connectionState ==
+                      ConnectionState.waiting) {
+                    return Container(
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white10
+                            : Colors.grey.shade100,
+                        borderRadius:
+                        BorderRadius.circular(14),
+                      ),
+                    );
+                  }
+
+                  final expired = snap.data ?? true;
+
+                  if (expired) {
+                    return SizedBox(
+                      width: double.infinity,
+                      height: 44,
+                      child: FilledButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  MakePaymentScreen()),
+                        ),
+                        icon: const Icon(
+                            Icons.star_rounded,
+                            size: 16),
+                        label: const Text('Subscribe',
+                            style: TextStyle(
+                                fontWeight:
+                                FontWeight.bold)),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: primary,
+                          shape: RoundedRectangleBorder(
+                              borderRadius:
+                              BorderRadius.circular(
+                                  14)),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              RequestManagerScreen(
+                                requestId: doc.id,
+                                page: page,
+                              ),
+                        ),
+                      ),
+                      icon: const Icon(
+                          Icons.open_in_new_rounded,
+                          size: 15),
+                      label: const Text('View Request',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13)),
+                      style: FilledButton.styleFrom(
+                        backgroundColor:
+                        const Color(0xFF53C4FE),
+                        shape: RoundedRectangleBorder(
+                            borderRadius:
+                            BorderRadius.circular(14)),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildProfileImage(AsyncSnapshot<String?> snapshot) {
-    final imageUrl = snapshot.data;
-    final isLoading = snapshot.connectionState == ConnectionState.waiting;
+  String _truncate(String s, int max) =>
+      s.length > max ? '${s.substring(0, max)}…' : s;
+}
 
-    return ClipOval(
-      child: SizedBox(
-        width: 80,
-        height: 80,
-        child: imageUrl != null
-            ? CachedNetworkImage(
-          imageUrl: imageUrl,
-          fit: BoxFit.cover,
-          placeholder: (context, url) => Shimmer.fromColors(
-            baseColor: Colors.grey[300]!,
-            highlightColor: Colors.grey[100]!,
-            child: Container(
-              color: Colors.grey[300],
-            ),
+// ─── Avatar cell with online indicator ───────────────────────────────────────
+class _AvatarCell extends StatelessWidget {
+  final String uid;
+  final Future<String?> Function(String) avatar;
+  const _AvatarCell({required this.uid, required this.avatar});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<rtdb.DatabaseEvent>(
+      stream: rtdb.FirebaseDatabase.instance
+          .ref('users/$uid/status')
+          .onValue,
+      builder: (_, dbSnap) {
+        final isOnline = dbSnap.hasData &&
+            dbSnap.data?.snapshot.value == 'online';
+        return FutureBuilder<String?>(
+          future: avatar(uid),
+          builder: (_, imgSnap) {
+            final url = imgSnap.data;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                ClipOval(
+                  child: SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: url != null
+                        ? CachedNetworkImage(
+                      imageUrl: url,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) =>
+                          _Shimmer(
+                              width: 56,
+                              height: 56,
+                              circle: true),
+                      errorWidget: (_, __, ___) =>
+                          Image.asset(
+                              ConstanceData.h10,
+                              fit: BoxFit.cover),
+                    )
+                        : imgSnap.connectionState ==
+                        ConnectionState.waiting
+                        ? _Shimmer(
+                        width: 56,
+                        height: 56,
+                        circle: true)
+                        : Image.asset(ConstanceData.h10,
+                        fit: BoxFit.cover),
+                  ),
+                ),
+                if (isOnline)
+                  Positioned(
+                    bottom: 1,
+                    right: 1,
+                    child: Container(
+                      width: 13,
+                      height: 13,
+                      decoration: BoxDecoration(
+                        color: Colors.green,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: Theme.of(context).cardColor,
+                            width: 2),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+// ─── Meta pill ────────────────────────────────────────────────────────────────
+class _MetaPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const _MetaPill(
+      {required this.icon,
+        required this.label,
+        required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding:
+      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Load more button ─────────────────────────────────────────────────────────
+class _LoadMoreButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _LoadMoreButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Center(
+        child: OutlinedButton.icon(
+          onPressed: onTap,
+          icon: const Icon(Icons.expand_more_rounded, size: 18),
+          label: const Text('Load more',
+              style: TextStyle(fontWeight: FontWeight.w600)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Theme.of(context).primaryColor,
+            side: BorderSide(
+                color: Theme.of(context).primaryColor
+                    .withOpacity(0.5)),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20)),
+            padding: const EdgeInsets.symmetric(
+                horizontal: 24, vertical: 10),
           ),
-          errorWidget: (context, url, error) => Image.asset(
-            ConstanceData.h10,
-            fit: BoxFit.cover,
-          ),
-        )
-            : isLoading
-            ? Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: Container(
-            color: Colors.grey[300],
-          ),
-        )
-            : Image.asset(
-          ConstanceData.h10,
-          fit: BoxFit.cover,
         ),
       ),
     );
   }
-  Widget _buildSkeletonList() {
-    return ListView.builder(
-      padding: EdgeInsets.zero,
-      itemCount: 3, // Show 3 skeleton cards
-      itemBuilder: (context, index) {
-        return Padding(
-          padding: const EdgeInsets.all(5.0),
-          child: Shimmer.fromColors(
-            baseColor: Colors.grey[300]!,
-            highlightColor: Colors.grey[100]!,
-            child: Container(
-              width: double.infinity,
+}
+
+// ─── Empty state ──────────────────────────────────────────────────────────────
+class _EmptyState extends StatelessWidget {
+  final String filter;
+  const _EmptyState({required this.filter});
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, Map<String, dynamic>> _copy = {
+      'active': {
+        'icon': Icons.check_circle_outline_rounded,
+        'color': const Color(0xFF2E7D32),
+        'title': 'No active requests',
+        'sub': 'Requests that are in progress will appear here.',
+      },
+      'pending': {
+        'icon': Icons.hourglass_empty_rounded,
+        'color': const Color(0xFFE65100),
+        'title': 'No pending requests',
+        'sub': 'New requests waiting for a response will show here.',
+      },
+      'cancelled': {
+        'icon': Icons.cancel_outlined,
+        'color': const Color(0xFFC62828),
+        'title': 'No closed requests',
+        'sub': 'Cancelled or completed requests will appear here.',
+      },
+    };
+    final c = _copy[filter]!;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.all(Radius.circular(15)),
+                color: (c['color'] as Color).withOpacity(0.08),
+                shape: BoxShape.circle,
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Column(
-                  children: [
-                    // Top row with profile and description
-                    Row(
-                      children: [
-                        // Profile image skeleton
-                        Container(
-                          width: 80,
-                          height: 80,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.grey,
-                          ),
-                        ),
-                        SizedBox(width: 10),
-                        // Description skeleton
-                        Container(
-                          width: 200,
-                          height: 16,
-                          color: Colors.grey,
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 5),
+              child: Icon(c['icon'] as IconData,
+                  size: 40, color: c['color'] as Color),
+            ),
+            const SizedBox(height: 20),
+            Text(c['title'] as String,
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(c['sub'] as String,
+                textAlign: TextAlign.center,
+                style: Theme.of(context)
+                    .textTheme
+                    .displayLarge!
+                    .copyWith(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: Theme.of(context).disabledColor)),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-                    // Divider skeleton
-                    Container(
-                      height: 1,
-                      width: double.infinity,
-                      color: Colors.grey,
-                    ),
-                    SizedBox(height: 10),
+// ─── Skeleton list ────────────────────────────────────────────────────────────
+class _SkeletonList extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth < 600
+            ? 1
+            : constraints.maxWidth < 900
+            ? 2
+            : 3;
 
-                    // Full name row
-                    Row(
-                      children: [
-                        // Icon skeleton
-                        Container(
-                          width: 15,
-                          height: 15,
-                          color: Colors.grey,
-                        ),
-                        SizedBox(width: 10),
-                        // Name skeleton
-                        Container(
-                          width: 150,
-                          height: 14,
-                          color: Colors.grey,
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 10),
+        if (cols == 1) {
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            itemCount: 3,
+            itemBuilder: (_, __) => Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _SkeletonCard(),
+            ),
+          );
+        }
 
-                    // Address row
-                    Row(
-                      children: [
-                        // Icon skeleton
-                        Container(
-                          width: 15,
-                          height: 15,
-                          color: Colors.grey,
-                        ),
-                        SizedBox(width: 10),
-                        // Address skeleton
-                        Container(
-                          width: 180,
-                          height: 14,
-                          color: Colors.grey,
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 10),
+        const gap = 14.0;
+        const hPad = 16.0;
+        final itemW =
+            (constraints.maxWidth - hPad * 2 - gap * (cols - 1)) / cols;
 
-                    // Date and time row
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Icon skeleton
-                        Container(
-                          width: 15,
-                          height: 15,
-                          color: Colors.grey,
-                        ),
-                        SizedBox(width: 10),
-
-                        // Date column
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // "CREATED" label skeleton
-                            Container(
-                              width: 60,
-                              height: 12,
-                              color: Colors.grey,
-                            ),
-                            SizedBox(height: 5),
-                            // Date value skeleton
-                            Container(
-                              width: 80,
-                              height: 12,
-                              color: Colors.grey,
-                            ),
-                          ],
-                        ),
-                        SizedBox(width: 40),
-
-                        // Time column
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // "Hours" label skeleton
-                            Container(
-                              width: 40,
-                              height: 12,
-                              color: Colors.grey,
-                            ),
-                            SizedBox(height: 5),
-                            // Time value skeleton
-                            Container(
-                              width: 100,
-                              height: 12,
-                              color: Colors.grey,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 10),
-
-                    // Days row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: List.generate(7, (index) {
-                        return Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: Colors.grey,
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                        );
-                      }),
-                    ),
-                    SizedBox(height: 15),
-
-                    // Button row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        // Button skeleton
-                        Container(
-                          height: 35,
-                          width: 120,
-                          decoration: BoxDecoration(
-                            color: Colors.grey,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 5),
-                  ],
-                ),
-              ),
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(hPad, 4, hPad, 24),
+          child: Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: List.generate(
+              cols * 2, // 2 rows of skeleton cards
+                  (_) => SizedBox(width: itemW, child: _SkeletonCard()),
             ),
           ),
         );
       },
+    );
+  }
+}
+// ─── Skeleton card ────────────────────────────────────────────────────────────
+class _SkeletonCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.isLightTheme
+                ? Colors.black.withOpacity(0.05)
+                : Colors.transparent,
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Avatar + description
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              _Shimmer(width: 56, height: 56, circle: true),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Shimmer(
+                        width: double.infinity, height: 13, radius: 6),
+                    SizedBox(height: 8),
+                    _Shimmer(width: 160, height: 11, radius: 6),
+                    SizedBox(height: 6),
+                    _Shimmer(width: 120, height: 11, radius: 6),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+              height: 1,
+              color: AppTheme.isLightTheme
+                  ? Colors.grey.shade100
+                  : Colors.white10),
+          const SizedBox(height: 14),
+          // Pills
+          Row(children: const [
+            _Shimmer(width: 100, height: 28, radius: 14),
+            SizedBox(width: 8),
+            _Shimmer(width: 100, height: 28, radius: 14),
+          ]),
+          const SizedBox(height: 14),
+          // Day tiles
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List.generate(
+                7, (_) => _Shimmer(width: 32, height: 32, radius: 8)),
+          ),
+          const SizedBox(height: 14),
+          // Button
+          _Shimmer(width: double.infinity, height: 44, radius: 14),
+        ],
+      ),
     );
   }
 }
