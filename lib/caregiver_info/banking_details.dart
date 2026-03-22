@@ -90,7 +90,7 @@ class _BankingDetailsPageState extends State<BankingDetailsPage> {
                 const SizedBox(height: 20),
                 MyPhoneCustomField(
                   controller: _accountNumberController,
-                  labelText: 'Phone Number',
+                  labelText: 'Account Number',
                   click: () {},
                   keyboardtype: TextInputType.phone,
                   inputFormatters: [
@@ -104,8 +104,8 @@ class _BankingDetailsPageState extends State<BankingDetailsPage> {
                     if (!RegExp(r'^\d+$').hasMatch(value)) {
                       return 'Only numbers are allowed';
                     }
-                    if (value.length < 12) {
-                      return 'Account must be at least 12 digits';
+                    if (value.length < 9) {
+                      return 'Account must be at least 9 digits';
                     }
                     return null;
                   },

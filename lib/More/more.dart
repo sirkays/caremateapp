@@ -189,33 +189,45 @@ class _MoreScreenState extends State<MoreScreen> with TickerProviderStateMixin {
                           // Optimized profile image with caching and shimmer
                           _buildProfileAvatar(),
                           SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _username,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
+
+                          // CHANGE 1: Wrapped the Column in Expanded
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _username,
+                                  // CHANGE 2: Added overflow handling
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displayLarge!
+                                      .copyWith(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                              ),
-                              SizedBox(height: 5),
-                              Text(
-                                _email,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                  fontSize: 12,
-                                  color: Theme.of(context).disabledColor,
-                                ),
-                              )
-                            ],
+                                SizedBox(height: 5),
+                                Text(
+                                  _email,
+                                  // CHANGE 2: Added overflow handling
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displayLarge!
+                                      .copyWith(
+                                    fontSize: 12,
+                                    color: Theme.of(context).disabledColor,
+                                  ),
+                                )
+                              ],
+                            ),
                           ),
-                          Spacer(),
+
+                          // CHANGE 3: Removed Spacer() from here
+
                           Image.asset(
                             AppTheme.isLightTheme
                                 ? ConstanceData.b41

@@ -15,147 +15,124 @@ class SignUpStep1Screen extends StatefulWidget {
 class _SignUpStep1ScreenState extends State<SignUpStep1Screen> {
   String choice = "giver";
 
-  void setChoice(String setChoice)  {
+  void setChoice(String setChoice) {
     setState(() {
       choice = setChoice;
     });
   }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Padding(
-        padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: MediaQuery.of(context).padding.top + 30,
-            bottom: MediaQuery.of(context).padding.bottom + 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            InkWell(
-              onTap: () {
-                Navigator.pop(context);
-              },
-              child: Image.asset(
-                AppTheme.isLightTheme ? ConstanceData.s4 : ConstanceData.ds4,
-                height: 25,
-              ),
-            ),
-            SizedBox(
-              height: 20,
-            ),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  Text("Step 1 of 2",
-                      style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                            fontSize: 14,
-                          )),
-                  SizedBox(
-                    height: 10,
-                  ),
-                  Text("Are you are care giver or want to hire one?",
-                      style: Theme.of(context)
-                          .textTheme
-                          .displayLarge!
-                          .copyWith(fontSize: 20, fontWeight: FontWeight.bold)),
-                  SizedBox(
-                    height: 30,
-                  ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        /*Column(
-                          children: [
-                            Container(
-                              height: 100,
-                              width: 100,
-                              decoration: BoxDecoration(
-                                color: AppTheme.isLightTheme
-                                    ? Theme.of(context).primaryColor
-                                    : Theme.of(context).primaryColor,
-                                borderRadius:
-                                    BorderRadius.all(Radius.circular(30)),
-                              ),
-                              child: Center(
-                                child: Image.asset(
-                                  ConstanceData.s6,
-                                  height: 50,
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              height: 10,
-                            ),
-                            Text("Care Giver",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge!
-                                    .copyWith(
-                                        fontSize: 16,
-                                        color: Theme.of(context).primaryColor)),
-                          ],
-                        ),*/
-                        com(
-                              AppTheme.isLightTheme
-                                  ? ConstanceData.caregiver
-                                  : ConstanceData.caregiver,
-                              "Care Giver","giver"),
-                       com(
-                              AppTheme.isLightTheme
-                                  ? ConstanceData.hire_one
-                                  : ConstanceData.hire_one,
-                              "Hire One","hire"),
-                      ],
+    final bool isTablet = MediaQuery.of(context).size.width > 600;
 
-                  ),
-                  SizedBox(
-                    height: 40,
-                  ),
-                  /*Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      com(
-                          AppTheme.isLightTheme
-                              ? ConstanceData.s8
-                              : ConstanceData.ds8,
-                          "Housekeeping"),
-                      com(
-                          AppTheme.isLightTheme
-                              ? ConstanceData.s9
-                              : ConstanceData.ds9,
-                          "Special Needs"),
-                    ],
-                  ),
-                  SizedBox(
-                    height: 40,
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      com(
-                          AppTheme.isLightTheme
-                              ? ConstanceData.s10
-                              : ConstanceData.ds10,
-                          "Tutoring"),
-                      com(
-                          AppTheme.isLightTheme
-                              ? ConstanceData.s11
-                              : ConstanceData.ds11,
-                          "Senior Care"),
-                    ],
-                  )*/
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    return Scaffold(
+      body: isTablet ? _buildTabletView() : _buildMobileView(),
     );
   }
 
-  Widget com(String img, tex,userRole) {
+  Widget _buildMobileView() {
+    return Padding(
+      padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: MediaQuery.of(context).padding.top + 30,
+          bottom: MediaQuery.of(context).padding.bottom + 16),
+      child: _signUpContent(false),
+    );
+  }
+
+  Widget _buildTabletView() {
+    return Row(
+      children: [
+        // Left side Image
+        Expanded(
+          flex: 1,
+          child: Container(
+            color: Theme.of(context).primaryColor.withOpacity(0.05),
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(40.0),
+                child: Image.asset(
+                  AppTheme.isLightTheme ? ConstanceData.ob2 : ConstanceData.dob2,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+          ),
+        ),
+        // Right side Content
+        Expanded(
+          flex: 1,
+          child: Center(
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 500),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 40),
+                  child: _signUpContent(true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _signUpContent(bool isTablet) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: () {
+            Navigator.pop(context);
+          },
+          child: Image.asset(
+            AppTheme.isLightTheme ? ConstanceData.s4 : ConstanceData.ds4,
+            height: isTablet ? 35 : 25,
+          ),
+        ),
+        SizedBox(height: isTablet ? 40 : 20),
+        Text("Step 1 of 2",
+            style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                  fontSize: isTablet ? 16 : 14,
+                )),
+        SizedBox(height: 10),
+        Text("Are you a care giver or want to hire one?",
+            style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                  fontSize: isTablet ? 26 : 20,
+                  fontWeight: FontWeight.bold,
+                )),
+        SizedBox(height: isTablet ? 60 : 30),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            com(
+                AppTheme.isLightTheme
+                    ? ConstanceData.caregiver
+                    : ConstanceData.caregiver,
+                "Care Giver",
+                "giver",
+                isTablet),
+            com(
+                AppTheme.isLightTheme
+                    ? ConstanceData.hire_one
+                    : ConstanceData.hire_one,
+                "Hire One",
+                "hire",
+                isTablet),
+          ],
+        ),
+        SizedBox(height: isTablet ? 60 : 40),
+      ],
+    );
+  }
+
+  Widget com(String img, String tex, String userRole, bool isTablet) {
+    double size = isTablet ? 160 : 100;
+    double imgSize = isTablet ? 140 : 90;
+
     return InkWell(
       onTap: () {
         Navigator.push(
@@ -168,30 +145,41 @@ class _SignUpStep1ScreenState extends State<SignUpStep1Screen> {
       child: Column(
         children: [
           Container(
-            height: 100,
-            width: 100,
+            height: size,
+            width: size,
             decoration: BoxDecoration(
               color: AppTheme.isLightTheme
                   ? HexColor("#ffffff")
                   : HexColor("#2C2C2E"),
-              borderRadius: BorderRadius.all(Radius.circular(30)),
+              borderRadius: BorderRadius.all(Radius.circular(isTablet ? 40 : 30)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 10,
+                  offset: Offset(0, 5),
+                )
+              ],
             ),
             child: Center(
-              child: Image.asset(
-                img,
-                height: 90,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(isTablet ? 35 : 25),
+                child: Image.asset(
+                  img,
+                  height: imgSize,
+                  width: imgSize,
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
           ),
-          SizedBox(
-            height: 10,
-          ),
+          SizedBox(height: 15),
           Text(
             tex,
-            style: Theme.of(context)
-                .textTheme
-                .displayLarge!
-                .copyWith(fontSize: 16, color: Theme.of(context).disabledColor),
+            style: Theme.of(context).textTheme.displayLarge!.copyWith(
+                  fontSize: isTablet ? 18 : 16,
+                  color: Theme.of(context).disabledColor,
+                  fontWeight: isTablet ? FontWeight.bold : FontWeight.normal,
+                ),
           ),
         ],
       ),

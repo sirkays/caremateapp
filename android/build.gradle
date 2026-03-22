@@ -1,15 +1,18 @@
 buildscript {
-    ext.kotlin_version = '1.7.10'
+    // 1. Update this to match your settings.gradle
+    ext.kotlin_version = '2.1.21'
     repositories {
         google()
         mavenCentral()
     }
 
     dependencies {
-        // START: FlutterFire Configuration
         classpath 'com.google.gms:google-services:4.4.2'
-        // END: FlutterFire Configuration
-        classpath 'com.android.tools.build:gradle:7.3.0'
+
+        // 2. Update this to match the version in settings.gradle (8.7.3)
+        // Using 7.3.0 with Kotlin 2.1.x will likely cause a different error later.
+        classpath 'com.android.tools.build:gradle:8.7.3'
+
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }

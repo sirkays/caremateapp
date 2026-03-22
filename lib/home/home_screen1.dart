@@ -15,7 +15,7 @@ import 'package:caremate/home/24_notification_application.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_database/firebase_database.dart' hide Query;
 import 'package:shimmer/shimmer.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -30,84 +30,122 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late AnimationController _animationController;
   late ScrollController controller;
-  bool isLoadingSliderDetail = false;
-  var sliderImageHieght = 0.0;
+
   final AuthService _authService = AuthService();
   bool _isCaregiver = false;
   String _username = "";
   String? _profileImageUrl;
-  int _visibleCount = 10;
-  bool _hasMore = true;
 
-  Future<void> _loadMore() async {
-    // This would typically check if more data exists, but for simplicity we'll just add 3 more
+  // --- NEW: Pagination State Variables ---
+  List<DocumentSnapshot> _caregivers = [];
+  DocumentSnapshot? _lastDocument;
+  bool _isFetchingCaregivers = false;
+  bool _hasMore = true;
+  static const int _fetchLimit = 50;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCaregiverStatus();
+    _getUserFullName();
+    _loadProfileImage();
+    _fetchCaregivers(); // Initial fetch
+
+    _animationController = AnimationController(duration: Duration(milliseconds: 0), vsync: this);
+    widget.animationController.forward();
+
+    controller = ScrollController(initialScrollOffset: 0.0);
+    controller.addListener(_scrollListener);
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_scrollListener);
+    controller.dispose();
+    super.dispose();
+  }
+
+  void _scrollListener() {
+    // Extracted scroll logic for cleaner code
+    var sliderImageHeight = MediaQuery.of(context).size.width * 1.3;
+    if (controller.offset < 0) {
+      _animationController.animateTo(0.0);
+    } else if (controller.offset > 0.0 && controller.offset < sliderImageHeight) {
+      if (controller.offset < ((sliderImageHeight / 1.5))) {
+        _animationController.animateTo((controller.offset / sliderImageHeight));
+      } else {
+        _animationController.animateTo((sliderImageHeight / 1.5) / sliderImageHeight);
+      }
+    }
+  }
+
+  // --- NEW: Cursor-Based Pagination Logic ---
+  Future<void> _fetchCaregivers() async {
+    if (_isFetchingCaregivers || !_hasMore) return;
+
     setState(() {
-      _visibleCount += 10;
+      _isFetchingCaregivers = true;
     });
+
+    try {
+      Query query = FirebaseFirestore.instance
+          .collection('caregiver-info')
+          .where('active', isEqualTo: true)
+          .limit(_fetchLimit);
+
+      // If we have a last document, start after it to only get NEW data
+      if (_lastDocument != null) {
+        query = query.startAfterDocument(_lastDocument!);
+      }
+
+      QuerySnapshot snapshot = await query.get();
+
+      if (snapshot.docs.isNotEmpty) {
+        _lastDocument = snapshot.docs.last;
+        setState(() {
+          _caregivers.addAll(snapshot.docs);
+        });
+      }
+
+      // If we got fewer docs than the limit, there is no more data in the DB
+      if (snapshot.docs.length < _fetchLimit) {
+        setState(() {
+          _hasMore = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error fetching caregivers: $e");
+    } finally {
+      setState(() {
+        _isFetchingCaregivers = false;
+      });
+    }
   }
 
   Future<void> _getUserFullName() async {
     User? user = FirebaseAuth.instance.currentUser;
-    String? currentUserId = user?.uid;
-    DocumentSnapshot doc = await FirebaseFirestore.instance
-        .collection('Users')
-        .doc(currentUserId)
-        .get();
+    if (user == null) return;
 
-    var snapshot = doc.data() as Map<String, dynamic>;
-    _username = snapshot['fullName'];
+    DocumentSnapshot doc = await FirebaseFirestore.instance.collection('Users').doc(user.uid).get();
+    if (doc.exists) {
+      setState(() {
+        _username = (doc.data() as Map<String, dynamic>)['fullName'] ?? "";
+      });
+    }
   }
 
   Future<void> _checkCaregiverStatus() async {
     User? user = FirebaseAuth.instance.currentUser;
-    String? currentUserId = user?.uid;
+    if (user == null) return;
 
-    if (currentUserId != null) {
-      DocumentSnapshot doc = await FirebaseFirestore.instance
-          .collection('caregiver-info')
-          .doc(currentUserId)
-          .get();
-      DocumentSnapshot user_doc = await FirebaseFirestore.instance
-          .collection('Users')
-          .doc(currentUserId)
-          .get();
-      var snapshot = user_doc.data() as Map<String, dynamic>;
-      /*setState(() {
-        _isCaregiver = !doc.exists && snapshot['userType'] == 'giver';
-      });*/
+    DocumentSnapshot userDoc = await FirebaseFirestore.instance.collection('Users').doc(user.uid).get();
+    if (userDoc.exists) {
+      setState(() {
+        _isCaregiver = (userDoc.data() as Map<String, dynamic>)['userType'] == 'giver';
+      });
     }
   }
 
-  void initState() {
-    _checkCaregiverStatus();
-    _getUserFullName();
-    _loadProfileImage();
-
-    _animationController =
-        AnimationController(duration: Duration(milliseconds: 0), vsync: this);
-    widget.animationController.forward();
-    controller = ScrollController(initialScrollOffset: 0.0);
-
-    controller.addListener(() {
-      // ignore: unnecessary_null_comparison
-      if (context != null) {
-        if (controller.offset < 0) {
-          _animationController.animateTo(0.0);
-        } else if (controller.offset > 0.0 &&
-            controller.offset < sliderImageHieght) {
-          if (controller.offset < ((sliderImageHieght / 1.5))) {
-            _animationController
-                .animateTo((controller.offset / sliderImageHieght));
-          } else {
-            _animationController
-                .animateTo((sliderImageHieght / 1.5) / sliderImageHieght);
-          }
-        }
-      }
-    });
-    loadingSliderDetail();
-    super.initState();
-  }
   Future<void> _loadProfileImage() async {
     final url = await _authService.loadProfileImage();
     setState(() {
@@ -115,1595 +153,501 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
   }
 
-  loadingSliderDetail() async {
-    setState(() {
-      isLoadingSliderDetail = true;
-    });
-    await Future.delayed(const Duration(milliseconds: 700));
-    setState(() {
-      isLoadingSliderDetail = false;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    sliderImageHieght = MediaQuery.of(context).size.width * 1.3;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final bool isTablet = screenWidth > 900;
+
+    // --- FIX: Using the `child` parameter of AnimatedBuilder ---
+    // This prevents the entire Scaffold from rebuilding during scroll animations!
     return AnimatedBuilder(
       animation: widget.animationController,
       builder: (BuildContext context, Widget? child) {
         return FadeTransition(
-            opacity: widget.animationController,
-            child: Transform(
-                transform: new Matrix4.translationValues(
-                  0.0,
-                  40 * (1.0 - widget.animationController.value),
-                  0.0,
-                ),
-                child: Scaffold(
-                  body: Padding(
-                    padding: EdgeInsets.only(
-                        left: 16,
-                        right: 16,
-                        top: MediaQuery.of(context).padding.top + 10,
-                        bottom: MediaQuery.of(context).padding.bottom),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            ClipOval(
-                              child: _profileImageUrl != null
-                                  ? CachedNetworkImage(
-                                imageUrl: _profileImageUrl!,
-                                width: 60, // Radius 30 * 2
-                                height: 60,
-                                fit: BoxFit.cover,
-                                placeholder: (context, url) => Shimmer.fromColors(
-                                  baseColor: Colors.grey[300]!,
-                                  highlightColor: Colors.grey[100]!,
-                                  child: Container(
-                                    width: 60,
-                                    height: 60,
-                                    color: Colors.grey[300],
-                                  ),
-                                ),
-                                errorWidget: (context, url, error) => Icon(Icons.error),
-                              )
-                                  : Image.asset(
-                                ConstanceData.b26,
-                                width: 60,
-                                height: 60,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            SizedBox(
-                              width: 10,
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text("Good Day!",
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .displayLarge!
-                                        .copyWith(
-                                          fontSize: 12,
-                                        )),
-                                SizedBox(
-                                  height: 5,
-                                ),
-                                Text(_username,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .displayLarge!
-                                        .copyWith(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold)),
-                              ],
-                            ),
-                            Spacer(),
-                            Stack(
-                              alignment: Alignment.topRight,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.all(8.0),
-                                  child: InkWell(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              NotificationApplicationScreen(),
-                                        ),
-                                      );
-                                    },
-                                    child: Container(
-                                      height: 40,
-                                      width: 40,
-                                      decoration: BoxDecoration(
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: AppTheme.isLightTheme
-                                                ? Color.fromARGB(
-                                                    255, 231, 231, 231)
-                                                : Colors.transparent,
-                                            blurRadius: 6.0,
-                                            spreadRadius: 2.0,
-                                            offset: Offset(0.0, 0.0),
-                                          )
-                                        ],
-                                        color: Theme.of(context).cardColor,
-                                        borderRadius: BorderRadius.all(
-                                            Radius.circular(15)),
-                                      ),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Image.asset(
-                                            ConstanceData.h7,
-                                            height: 20,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                StreamBuilder<QuerySnapshot>(
-                                  stream: FirebaseFirestore.instance
-                                      .collection('notifications')
-                                      .where('user_id', isEqualTo: user?.uid)
-                                      .where('seen', isEqualTo: false)
-                                      .snapshots(),
-                                  builder: (context, snapshot) {
-                                    if (!snapshot.hasData) {
-                                      return const SizedBox(); // Hide if no data
-                                    }
-
-                                    int unseenCount =
-                                        snapshot.data!.docs.length;
-
-                                    return unseenCount > 0
-                                        ? CircleAvatar(
-                                            radius: 10,
-                                            backgroundColor: Color(0xFFFA4169),
-                                            child: Text(
-                                              unseenCount.toString(),
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodyLarge!
-                                                  .copyWith(
-                                                    fontSize: 12,
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                            ),
-                                          )
-                                        : const SizedBox(); // Hide if no unseen notifications
-                                  },
-                                ),
-                              ],
-                            )
-                          ],
-                        ),
-                        SizedBox(
-                          height: 10,
-                        ),
-                        Expanded(
-                          child: ListView(
-                            padding: EdgeInsets.zero,
-                            children: [
-                              SizedBox(
-                                height: 150,
-                                child: ListView(
-                                  scrollDirection: Axis.horizontal,
-                                  children: [
-                                    Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        Image.asset(
-                                          ConstanceData.h30,
-                                          height: 150,
-                                        ),
-                                        Column(
-                                          mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              "Check out your saved caregivers \n",
-                                              textAlign: TextAlign.center,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .displayLarge!
-                                                  .copyWith(
-                                                fontSize: 12,
-                                                color: HexColor("#6A104A"),
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            SizedBox(
-                                              height: 20,
-                                            ),
-                                            Container(
-                                              height: 40,
-                                              width: 180,
-                                              decoration: BoxDecoration(
-                                                color: HexColor("#FA4169"),
-                                                borderRadius: BorderRadius.all(
-                                                  Radius.circular(15),
-                                                ),
-                                              ),
-                                              child: Center(
-                                                  child: InkWell(
-                                                    onTap: () {
-                                                      Navigator.push(
-                                                        context,
-                                                        MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              MyFavoritesScreen(),
-                                                        ),
-                                                      );
-                                                    },
-                                                    child: Text(
-                                                      "My Favourites",
-                                                      textAlign: TextAlign.center,
-                                                      style: Theme.of(context)
-                                                          .textTheme
-                                                          .displayLarge!
-                                                          .copyWith(
-                                                        fontSize: 12,
-                                                        color: Colors.white,
-                                                        fontWeight:
-                                                        FontWeight.bold,
-                                                      ),
-                                                    ),
-                                                  )),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    SizedBox(
-                                      width: 20,
-                                    ),
-                                    Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        Image.asset(
-                                          ConstanceData.h8,
-                                          height: 150,
-                                        ),
-                                        _isCaregiver
-                                            ? Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  Text(
-                                                    "You need to update your caregiver profile",
-                                                    textAlign: TextAlign.center,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .displayLarge!
-                                                        .copyWith(
-                                                          fontSize: 12,
-                                                          color: Colors.white,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                  ),
-                                                  SizedBox(
-                                                    height: 20,
-                                                  ),
-                                                  InkWell(
-                                                    onTap: () {
-                                                      Navigator.push(
-                                                        context,
-                                                        MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              UserDetailsPage(),
-                                                        ),
-                                                      );
-                                                    },
-                                                    child: Container(
-                                                      height: 40,
-                                                      width: 180,
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            HexColor("#FE9870"),
-                                                        borderRadius:
-                                                            BorderRadius.all(
-                                                          Radius.circular(15),
-                                                        ),
-                                                      ),
-                                                      child: Center(
-                                                        child: Text(
-                                                          "Update Care Giver Profile",
-                                                          textAlign:
-                                                              TextAlign.center,
-                                                          style:
-                                                              Theme.of(context)
-                                                                  .textTheme
-                                                                  .displayLarge!
-                                                                  .copyWith(
-                                                                    fontSize:
-                                                                        12,
-                                                                    color: Colors
-                                                                        .white,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .bold,
-                                                                  ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              )
-                                            : Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  Text(
-                                                    "Setup your account profile.",
-                                                    textAlign: TextAlign.center,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .displayLarge!
-                                                        .copyWith(
-                                                          fontSize: 12,
-                                                          color: Colors.white,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                  ),
-                                                  SizedBox(
-                                                    height: 20,
-                                                  ),
-                                                  InkWell(
-                                                    onTap: () {
-                                                      Navigator.push(
-                                                        context,
-                                                        MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              MoreMyProfileScreen(),
-                                                        ),
-                                                      );
-                                                    },
-                                                    child: Container(
-                                                      height: 40,
-                                                      width: 180,
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            HexColor("#FE9870"),
-                                                        borderRadius:
-                                                            BorderRadius.all(
-                                                          Radius.circular(15),
-                                                        ),
-                                                      ),
-                                                      child: Center(
-                                                        child: Text(
-                                                          "Update Profile",
-                                                          textAlign:
-                                                              TextAlign.center,
-                                                          style:
-                                                              Theme.of(context)
-                                                                  .textTheme
-                                                                  .displayLarge!
-                                                                  .copyWith(
-                                                                    fontSize:
-                                                                        12,
-                                                                    color: Colors
-                                                                        .white,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .bold,
-                                                                  ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              SizedBox(
-                                height: 30,
-                              ),
-                              InkWell(
-                                onTap: () {
-                                  // Navigator.push(
-                                  //   context,
-                                  //   MaterialPageRoute(
-                                  //     builder: (_) => MyFavoritesScreen(),
-                                  //   ),
-                                  // );
-                                },
-                                child: Row(
-                                  children: [
-                                    Text(
-                                      "Recommended for You",
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .displayLarge!
-                                          .copyWith(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                    ),
-                                    Spacer(),
-                                    InkWell(
-                                      onTap: () {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => FindScreen(
-                                                animationController:
-                                                    _animationController,
-                                                page: "1"),
-                                          ),
-                                        );
-                                      },
-                                      child: Text(
-                                        "See All",
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayLarge!
-                                            .copyWith(
-                                              fontSize: 12,
-                                              color: Theme.of(context)
-                                                  .primaryColor,
-                                            ),
-                                      ),
-                                    ),
-                                    SizedBox(
-                                      width: 5,
-                                    ),
-                                    Image.asset(
-                                      AppTheme.isLightTheme
-                                          ? ConstanceData.h9
-                                          : ConstanceData.dh9,
-                                      height: 20,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          FutureBuilder<QuerySnapshot>(
-                            future: FirebaseFirestore.instance
-                                .collection('caregiver-info')
-                                .where('active', isEqualTo: true)
-                                .limit(_visibleCount)
-                                .get(),
-                            builder: (context, snapshot) {
-                              return AnimatedSwitcher(
-                                duration: Duration(milliseconds: 300),
-                                child: snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData
-                                    ? _buildSkeletonList() /*Center(
-                                  key: ValueKey('loading'),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      SizedBox(height: 100),
-                                      CircularProgressIndicator(
-                                        valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
-                                      ),
-                                    ],
-                                  ),
-                                )*/
-                                    : (!snapshot.hasData || snapshot.data!.docs.isEmpty)
-                                    ? Center(
-                                  key: ValueKey('noData'),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      SizedBox(height: 150),
-                                      Text("No caregivers found")
-                                    ],
-                                  ),
-                                )
-                                    : Builder(
-                                  key: ValueKey('data'),
-                                  builder: (context) {
-                                    var caregivers = snapshot.data!.docs;
-                                    _hasMore = caregivers.length == _visibleCount;
-
-                                    return Column(
-                                      children: [
-                                        ListView.builder(
-                                          shrinkWrap: true,
-                                          physics: NeverScrollableScrollPhysics(),
-                                          itemCount: caregivers.length,
-                                          itemBuilder: (context, index) {
-                                            var data = caregivers[index].data() as Map<String, dynamic>;
-                                            String userId = caregivers[index].id;
-                                            String userUid = _authService.getCurrentUser()!.uid;
-
-                                            return Stack(
-                                              alignment: Alignment.topLeft,
-                                              children: [
-                                                Padding(
-                                                  padding:
-                                                  const EdgeInsets.all(18),
-                                                  child: GestureDetector(
-                                                    onTap: () {
-                                                      Navigator.push(
-                                                        context,
-                                                        MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              CaregiverProfileScollScreen(
-                                                                  receiverUid:
-                                                                  userId),
-                                                        ),
-                                                      );
-                                                    },
-                                                    child: Container(
-                                                      width: double.infinity,
-                                                      decoration: BoxDecoration(
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color: AppTheme
-                                                                .isLightTheme
-                                                                ? Color.fromARGB(
-                                                                255,
-                                                                231,
-                                                                231,
-                                                                231)
-                                                                : Colors
-                                                                .transparent,
-                                                            blurRadius: 6.0,
-                                                            spreadRadius: 2.0,
-                                                            offset:
-                                                            Offset(0.0, 0.0),
-                                                          )
-                                                        ],
-                                                        color: Theme.of(context)
-                                                            .cardColor,
-                                                        borderRadius:
-                                                        BorderRadius.all(
-                                                            Radius.circular(
-                                                                15)),
-                                                      ),
-                                                      child: Padding(
-                                                        padding:
-                                                        const EdgeInsets.only(
-                                                            left:5.0, top: 15.0, right: 10.0, bottom: 15.0),
-                                                        child: Stack(
-                                                          alignment:
-                                                          Alignment.topRight,
-                                                          children: [
-                                                            Column(
-                                                              children: [
-                                                                Row(
-                                                                  crossAxisAlignment: data[
-                                                                  'verified'] ==
-                                                                      true
-                                                                      ? CrossAxisAlignment
-                                                                      .end
-                                                                      : CrossAxisAlignment
-                                                                      .center,
-                                                                  mainAxisAlignment:
-                                                                  MainAxisAlignment
-                                                                      .start,
-                                                                  children: [
-                                                                    Column(
-                                                                      children: [
-                                                                        Visibility(
-                                                                          visible:
-                                                                          data['verified'] ==
-                                                                              true,
-                                                                          child:
-                                                                          Column(
-                                                                            children: [
-                                                                              Image.asset(
-                                                                                ConstanceData.e02,
-                                                                                height: 30,
-                                                                              ),
-                                                                            ],
-                                                                          ),
-                                                                        ),
-                                                                        data['verified'] ==
-                                                                            true
-                                                                            ? SizedBox(
-                                                                            height:
-                                                                            10)
-                                                                            : SizedBox(
-                                                                            height: 30),
-                                                                        SizedBox(
-                                                                            width: 30)
-                                                                        /*Image
-                                                                            .asset(
-                                                                          ConstanceData
-                                                                              .h12,
-                                                                          height:
-                                                                          30,
-                                                                        ),*/
-                                                                      ],
-                                                                    ),
-                                                                    SizedBox(
-                                                                        width:
-                                                                        30),
-                                                                    Column(
-                                                                      crossAxisAlignment:
-                                                                      CrossAxisAlignment
-                                                                          .start,
-                                                                      children: [
-                                                                        Text(
-                                                                          data['userInfo']['fullName'].length >
-                                                                              24
-                                                                              ? "${data['userInfo']['fullName'].substring(0, 24)}..."
-                                                                              : data['userInfo']['fullName'],
-                                                                          style: Theme.of(context)
-                                                                              .textTheme
-                                                                              .displayLarge!
-                                                                              .copyWith(
-                                                                            fontSize: 12,
-                                                                            fontWeight: FontWeight.bold,
-                                                                          ),
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        Row(
-                                                                          children: [
-                                                                            Image
-                                                                                .asset(
-                                                                              ConstanceData.e01,
-                                                                              height:
-                                                                              18,
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Row(
-                                                                              children: [
-                                                                                Text(
-                                                                                  "Preference",
-                                                                                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                    fontWeight: FontWeight.bold,
-                                                                                    fontSize: 10,
-                                                                                  ),
-                                                                                ),
-                                                                                SizedBox(width: 5),
-                                                                                Text(
-                                                                                  "${data['availabilityData']['locationPreferences']}",
-                                                                                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                    fontSize: 10,
-                                                                                    color: Theme.of(context).disabledColor,
-                                                                                  ),
-                                                                                ),
-                                                                              ],
-                                                                            ),
-                                                                          ],
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        Row(
-                                                                          children: [
-                                                                            Image
-                                                                                .asset(
-                                                                              ConstanceData.h15,
-                                                                              height:
-                                                                              18,
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Text(
-                                                                              data['userInfo']['address'].length > 35
-                                                                                  ? "${data['userInfo']['address'].substring(0, 35)}..."
-                                                                                  : data['userInfo']['address'],
-                                                                              style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                fontSize: 10,
-                                                                                color: Theme.of(context).disabledColor,
-                                                                              ),
-                                                                            )
-                                                                          ],
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        Row(
-                                                                          children: [
-                                                                            Image
-                                                                                .asset(
-                                                                              ConstanceData.b5,
-                                                                              height:
-                                                                              18,
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Text(
-                                                                              "${data['availabilityData']['workingHours']['start_time']} - "
-                                                                                  "${data['availabilityData']['workingHours']['end_time']}",
-                                                                              style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                fontWeight: FontWeight.bold,
-                                                                                fontSize: 10,
-                                                                              ),
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Text(
-                                                                              data['userCare']['count'].length > 5
-                                                                                  ? "Care for ${data['userCare']['count'].substring(0, 4)}+"
-                                                                                  : "Care for ${data['userCare']['count']}",
-                                                                              style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                fontSize: 10,
-                                                                                color: Theme.of(context).disabledColor,
-                                                                              ),
-                                                                            ),
-                                                                          ],
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        StreamBuilder<
-                                                                            QuerySnapshot>(
-                                                                          stream: FirebaseFirestore
-                                                                              .instance
-                                                                              .collection(
-                                                                              'user_feedback')
-                                                                              .where('caregiver_uid',
-                                                                              isEqualTo: userId)
-                                                                              .orderBy('created_at', descending: true)
-                                                                              .snapshots(),
-                                                                          builder:
-                                                                              (context,
-                                                                              snapshot) {
-                                                                            if (snapshot.connectionState ==
-                                                                                ConnectionState.waiting && !snapshot.hasData) {
-                                                                              return Center(
-                                                                                  child: Text(""));
-                                                                            }
-                                                                            if (!snapshot.hasData ||
-                                                                                snapshot.data!.docs.isEmpty) {
-                                                                              return Column(
-                                                                                children: [
-                                                                                  // Show default values if no reviews exist
-                                                                                  Row(
-                                                                                    children: [
-                                                                                      Image.asset(ConstanceData.h16, height: 15),
-                                                                                      Text("0.0",
-                                                                                          style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                            fontSize: 12,
-                                                                                            fontWeight: FontWeight.bold,
-                                                                                          )),
-                                                                                      Text(" ( 0 reviews)",
-                                                                                          style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                            fontSize: 12,
-                                                                                            color: Theme.of(context).disabledColor,
-                                                                                          )),
-                                                                                    ],
-                                                                                  ),
-                                                                                ],
-                                                                              );
-                                                                            }
-
-                                                                            var remarks = snapshot
-                                                                                .data!
-                                                                                .docs;
-
-                                                                            // Compute total count
-                                                                            int totalRemarks =
-                                                                                remarks.length;
-
-                                                                            // Compute overall rating
-                                                                            double
-                                                                            totalRating =
-                                                                            0.0;
-                                                                            for (var doc
-                                                                            in remarks) {
-                                                                              var remarkData =
-                                                                              doc.data() as Map<String, dynamic>;
-                                                                              if (remarkData.containsKey('rating')) {
-                                                                                totalRating += (remarkData['rating'] as num).toDouble();
-                                                                              }
-                                                                            }
-                                                                            double averageRating = totalRemarks > 0
-                                                                                ? totalRating / totalRemarks
-                                                                                : 0.0;
-
-                                                                            return Column(
-                                                                              children: [
-                                                                                // Display overall rating & total remarks
-                                                                                Row(
-                                                                                  children: [
-                                                                                    Image.asset(ConstanceData.h16, height: 15),
-                                                                                    Text(averageRating.toStringAsFixed(1),
-                                                                                        style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                          fontSize: 12,
-                                                                                          fontWeight: FontWeight.bold,
-                                                                                        )),
-                                                                                    Text(" ( $totalRemarks reviews)",
-                                                                                        style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                          fontSize: 12,
-                                                                                          color: Theme.of(context).disabledColor,
-                                                                                        )),
-                                                                                  ],
-                                                                                ),
-                                                                              ],
-                                                                            );
-                                                                          },
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                  ],
-                                                                ),
-                                                              ],
-                                                            ),
-                                                            FutureBuilder(
-                                                              future: FirebaseFirestore
-                                                                  .instance
-                                                                  .collection(
-                                                                  'favourites')
-                                                                  .where(
-                                                                  'favourite',
-                                                                  isEqualTo: {
-                                                                    'uid':
-                                                                    userUid,
-                                                                    'caregiver_uid':
-                                                                    userId
-                                                                  }).get(),
-                                                              builder: (context,
-                                                                  snapshot) {
-                                                                if (snapshot
-                                                                    .connectionState ==
-                                                                    ConnectionState
-                                                                        .waiting && !snapshot.hasData) {
-                                                                  return SizedBox
-                                                                      .shrink();
-                                                                }
-                                                                if (snapshot
-                                                                    .hasData) {
-                                                                  bool
-                                                                  isFavourite =
-                                                                      snapshot
-                                                                          .data!
-                                                                          .docs
-                                                                          .isNotEmpty;
-                                                                  return StatefulBuilder(
-                                                                    builder: (context,
-                                                                        setState) {
-                                                                      return GestureDetector(
-                                                                        onTap:
-                                                                            () async {
-                                                                          if (isFavourite) {
-                                                                            if (snapshot
-                                                                                .data!
-                                                                                .docs
-                                                                                .isNotEmpty) {
-                                                                              var docId =
-                                                                                  snapshot.data!.docs.first.id;
-                                                                              await FirebaseFirestore.instance.collection('favourites').doc(docId).delete();
-                                                                            }
-                                                                          } else {
-                                                                            await FirebaseFirestore
-                                                                                .instance
-                                                                                .collection('favourites')
-                                                                                .add({
-                                                                              'favourite':
-                                                                              {
-                                                                                'uid': userUid,
-                                                                                'caregiver_uid': userId
-                                                                              },
-                                                                              'created_at':
-                                                                              FieldValue.serverTimestamp(),
-                                                                            });
-                                                                          }
-                                                                          setState(
-                                                                                  () {
-                                                                                isFavourite =
-                                                                                !isFavourite;
-                                                                              });
-                                                                        },
-                                                                        child: Image
-                                                                            .asset(
-                                                                          isFavourite
-                                                                              ? ConstanceData.h33
-                                                                              : ConstanceData.h13,
-                                                                          height:
-                                                                          20,
-                                                                        ),
-                                                                      );
-                                                                    },
-                                                                  );
-                                                                }
-                                                                return SizedBox
-                                                                    .shrink();
-                                                              },
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                StreamBuilder<DatabaseEvent>(
-                                                  stream: FirebaseDatabase.instance
-                                                      .ref("users/$userId/status")
-                                                      .onValue,
-                                                  builder: (context, statusSnap) {
-                                                    final isOnline = statusSnap.hasData &&
-                                                        statusSnap.data!.snapshot.value == "online";
-
-                                                    return FutureBuilder<DocumentSnapshot>(
-                                                      future: FirebaseFirestore.instance
-                                                          .collection('Users')
-                                                          .doc(userId)
-                                                          .get(),
-                                                      builder: (context, userSnap) {
-                                                        final url = userSnap.hasData && userSnap.data!.exists
-                                                            ? (userSnap.data!.data() as Map<String, dynamic>)['profileImageUrl'] as String?
-                                                            : null;
-
-                                                        return Stack(
-                                                          alignment: Alignment.bottomRight,
-                                                          children: [
-                                                            ClipOval(
-                                                              child: url != null && url.isNotEmpty
-                                                                  ? CachedNetworkImage(
-                                                                imageUrl: url,
-                                                                width: 70,
-                                                                height: 70,
-                                                                fit: BoxFit.cover,
-                                                                placeholder: (context, url) => Shimmer.fromColors(
-                                                                  baseColor: Colors.grey[300]!,
-                                                                  highlightColor: Colors.grey[100]!,
-                                                                  child: Container(
-                                                                    width: 70,
-                                                                    height: 70,
-                                                                    color: Colors.grey[300],
-                                                                  ),
-                                                                ),
-                                                                errorWidget: (context, url, error) =>
-                                                                    Image.asset(ConstanceData.h10, width: 70, height: 70),
-                                                              )
-                                                                  : Image.asset(
-                                                                ConstanceData.h10,
-                                                                width: 70,
-                                                                height: 70,
-                                                                fit: BoxFit.cover,
-                                                              ),
-                                                            ),
-                                                            if (isOnline)
-                                                              Padding(
-                                                                padding: const EdgeInsets.all(1),
-                                                                child: Image.asset(
-                                                                  ConstanceData.h18,
-                                                                  height: 20,
-                                                                ),
-                                                              ),
-                                                          ],
-                                                        );
-                                                      },
-                                                    );
-                                                  },
-                                                ),
-
-                                              ],
-                                            );
-                                          },
-                                        ),
-                                        if (_hasMore)
-                                          Padding(
-                                            padding: EdgeInsets.all(16.0),
-                                            child: ElevatedButton(
-                                              onPressed: _loadMore,
-                                              child: Text('Load More'),
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: Colors.blue,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius: BorderRadius.circular(20),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              );
-                            },
-                          ),
-                              /*FutureBuilder<QuerySnapshot>(
-                                future: FirebaseFirestore.instance
-                                    .collection('caregiver-info')
-                                    .where('active', isEqualTo: true)
-                                    .get(),
-                                builder: (context, snapshot) {
-                                  return AnimatedSwitcher(
-                                    duration: Duration(milliseconds: 300),
-                                    child: snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData
-                                        ? Center(
-                                      key: ValueKey('loading'),
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          SizedBox(height: 100),
-                                          CircularProgressIndicator(
-                                            valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                        : (!snapshot.hasData || snapshot.data!.docs.isEmpty)
-                                        ? Center(
-                                      key: ValueKey('noData'),
-                                      child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          SizedBox(height: 150,),
-                                          Text("No caregivers found")
-                                        ],
-                                      ),
-                                    )
-                                        : Builder(
-                                      key: ValueKey('data'),
-                                      builder: (context) {
-                                        // Declare the caregivers variable here
-                                        var caregivers = snapshot.data!.docs;
-                                        return ListView.builder(
-                                          shrinkWrap: true,
-                                          physics: NeverScrollableScrollPhysics(),
-                                          itemCount: caregivers.length,
-                                          itemBuilder: (context, index) {
-                                            var data = caregivers[index].data()
-                                            as Map<String, dynamic>;
-                                            String userId = caregivers[index].id;
-                                            String userUid = _authService
-                                                .getCurrentUser()!
-                                                .uid; // Get the UID of the user
-
-                                            return Stack(
-                                              alignment: Alignment.topLeft,
-                                              children: [
-                                                Padding(
-                                                  padding:
-                                                  const EdgeInsets.all(18),
-                                                  child: GestureDetector(
-                                                    onTap: () {
-                                                      Navigator.push(
-                                                        context,
-                                                        MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              CaregiverProfileScollScreen(
-                                                                  receiverUid:
-                                                                  userId),
-                                                        ),
-                                                      );
-                                                    },
-                                                    child: Container(
-                                                      width: double.infinity,
-                                                      decoration: BoxDecoration(
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color: AppTheme
-                                                                .isLightTheme
-                                                                ? Color.fromARGB(
-                                                                255,
-                                                                231,
-                                                                231,
-                                                                231)
-                                                                : Colors
-                                                                .transparent,
-                                                            blurRadius: 6.0,
-                                                            spreadRadius: 2.0,
-                                                            offset:
-                                                            Offset(0.0, 0.0),
-                                                          )
-                                                        ],
-                                                        color: Theme.of(context)
-                                                            .cardColor,
-                                                        borderRadius:
-                                                        BorderRadius.all(
-                                                            Radius.circular(
-                                                                15)),
-                                                      ),
-                                                      child: Padding(
-                                                        padding:
-                                                        const EdgeInsets.all(
-                                                            15),
-                                                        child: Stack(
-                                                          alignment:
-                                                          Alignment.topRight,
-                                                          children: [
-                                                            Column(
-                                                              children: [
-                                                                Row(
-                                                                  crossAxisAlignment: data[
-                                                                  'verified'] ==
-                                                                      true
-                                                                      ? CrossAxisAlignment
-                                                                      .end
-                                                                      : CrossAxisAlignment
-                                                                      .center,
-                                                                  mainAxisAlignment:
-                                                                  MainAxisAlignment
-                                                                      .start,
-                                                                  children: [
-                                                                    Column(
-                                                                      children: [
-                                                                        Visibility(
-                                                                          visible:
-                                                                          data['verified'] ==
-                                                                              true,
-                                                                          child:
-                                                                          Column(
-                                                                            children: [
-                                                                              Image.asset(
-                                                                                ConstanceData.e02,
-                                                                                height: 30,
-                                                                              ),
-                                                                            ],
-                                                                          ),
-                                                                        ),
-                                                                        data['verified'] ==
-                                                                            true
-                                                                            ? SizedBox(
-                                                                            height:
-                                                                            10)
-                                                                            : SizedBox(
-                                                                            height: 30),
-                                                                        Image
-                                                                            .asset(
-                                                                          ConstanceData
-                                                                              .h12,
-                                                                          height:
-                                                                          30,
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                    SizedBox(
-                                                                        width:
-                                                                        30),
-                                                                    Column(
-                                                                      crossAxisAlignment:
-                                                                      CrossAxisAlignment
-                                                                          .start,
-                                                                      children: [
-                                                                        Text(
-                                                                          data['userInfo']['fullName'].length >
-                                                                              24
-                                                                              ? "${data['userInfo']['fullName'].substring(0, 24)}..."
-                                                                              : data['userInfo']['fullName'],
-                                                                          style: Theme.of(context)
-                                                                              .textTheme
-                                                                              .displayLarge!
-                                                                              .copyWith(
-                                                                            fontSize: 12,
-                                                                            fontWeight: FontWeight.bold,
-                                                                          ),
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        Row(
-                                                                          children: [
-                                                                            Image
-                                                                                .asset(
-                                                                              ConstanceData.e01,
-                                                                              height:
-                                                                              18,
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Row(
-                                                                              children: [
-                                                                                Text(
-                                                                                  "Preference",
-                                                                                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                    fontWeight: FontWeight.bold,
-                                                                                    fontSize: 10,
-                                                                                  ),
-                                                                                ),
-                                                                                SizedBox(width: 5),
-                                                                                Text(
-                                                                                  "${data['availabilityData']['locationPreferences']}",
-                                                                                  style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                    fontSize: 10,
-                                                                                    color: Theme.of(context).disabledColor,
-                                                                                  ),
-                                                                                ),
-                                                                              ],
-                                                                            ),
-                                                                          ],
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        Row(
-                                                                          children: [
-                                                                            Image
-                                                                                .asset(
-                                                                              ConstanceData.h15,
-                                                                              height:
-                                                                              18,
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Text(
-                                                                              data['userInfo']['address'].length > 45
-                                                                                  ? "${data['userInfo']['address'].substring(0, 45)}..."
-                                                                                  : data['userInfo']['address'],
-                                                                              style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                fontSize: 10,
-                                                                                color: Theme.of(context).disabledColor,
-                                                                              ),
-                                                                            )
-                                                                          ],
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        Row(
-                                                                          children: [
-                                                                            Image
-                                                                                .asset(
-                                                                              ConstanceData.b5,
-                                                                              height:
-                                                                              18,
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Text(
-                                                                              "${data['availabilityData']['workingHours']['start_time']} - "
-                                                                                  "${data['availabilityData']['workingHours']['end_time']}",
-                                                                              style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                fontWeight: FontWeight.bold,
-                                                                                fontSize: 10,
-                                                                              ),
-                                                                            ),
-                                                                            SizedBox(
-                                                                                width: 5),
-                                                                            Text(
-                                                                              data['userCare']['count'].length > 5
-                                                                                  ? "Care for ${data['userCare']['count'].substring(0, 4)}+"
-                                                                                  : "Care for ${data['userCare']['count']}",
-                                                                              style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                fontSize: 10,
-                                                                                color: Theme.of(context).disabledColor,
-                                                                              ),
-                                                                            ),
-                                                                          ],
-                                                                        ),
-                                                                        SizedBox(
-                                                                            height:
-                                                                            10),
-                                                                        StreamBuilder<
-                                                                            QuerySnapshot>(
-                                                                          stream: FirebaseFirestore
-                                                                              .instance
-                                                                              .collection(
-                                                                              'user_feedback')
-                                                                              .where('caregiver_uid',
-                                                                              isEqualTo: userId)
-                                                                              .orderBy('created_at', descending: true)
-                                                                              .snapshots(),
-                                                                          builder:
-                                                                              (context,
-                                                                              snapshot) {
-                                                                            if (snapshot.connectionState ==
-                                                                                ConnectionState.waiting && !snapshot.hasData) {
-                                                                              return Center(
-                                                                                  child: Text(""));
-                                                                            }
-                                                                            if (!snapshot.hasData ||
-                                                                                snapshot.data!.docs.isEmpty) {
-                                                                              return Column(
-                                                                                children: [
-                                                                                  // Show default values if no reviews exist
-                                                                                  Row(
-                                                                                    children: [
-                                                                                      Image.asset(ConstanceData.h16, height: 15),
-                                                                                      Text("0.0",
-                                                                                          style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                            fontSize: 12,
-                                                                                            fontWeight: FontWeight.bold,
-                                                                                          )),
-                                                                                      Text(" ( 0 reviews)",
-                                                                                          style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                            fontSize: 12,
-                                                                                            color: Theme.of(context).disabledColor,
-                                                                                          )),
-                                                                                    ],
-                                                                                  ),
-                                                                                ],
-                                                                              );
-                                                                            }
-
-                                                                            var remarks = snapshot
-                                                                                .data!
-                                                                                .docs;
-
-                                                                            // Compute total count
-                                                                            int totalRemarks =
-                                                                                remarks.length;
-
-                                                                            // Compute overall rating
-                                                                            double
-                                                                            totalRating =
-                                                                            0.0;
-                                                                            for (var doc
-                                                                            in remarks) {
-                                                                              var remarkData =
-                                                                              doc.data() as Map<String, dynamic>;
-                                                                              if (remarkData.containsKey('rating')) {
-                                                                                totalRating += (remarkData['rating'] as num).toDouble();
-                                                                              }
-                                                                            }
-                                                                            double averageRating = totalRemarks > 0
-                                                                                ? totalRating / totalRemarks
-                                                                                : 0.0;
-
-                                                                            return Column(
-                                                                              children: [
-                                                                                // Display overall rating & total remarks
-                                                                                Row(
-                                                                                  children: [
-                                                                                    Image.asset(ConstanceData.h16, height: 15),
-                                                                                    Text(averageRating.toStringAsFixed(1),
-                                                                                        style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                          fontSize: 12,
-                                                                                          fontWeight: FontWeight.bold,
-                                                                                        )),
-                                                                                    Text(" ( $totalRemarks reviews)",
-                                                                                        style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                                                                                          fontSize: 12,
-                                                                                          color: Theme.of(context).disabledColor,
-                                                                                        )),
-                                                                                  ],
-                                                                                ),
-                                                                              ],
-                                                                            );
-                                                                          },
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                  ],
-                                                                ),
-                                                              ],
-                                                            ),
-                                                            FutureBuilder(
-                                                              future: FirebaseFirestore
-                                                                  .instance
-                                                                  .collection(
-                                                                  'favourites')
-                                                                  .where(
-                                                                  'favourite',
-                                                                  isEqualTo: {
-                                                                    'uid':
-                                                                    userUid,
-                                                                    'caregiver_uid':
-                                                                    userId
-                                                                  }).get(),
-                                                              builder: (context,
-                                                                  snapshot) {
-                                                                if (snapshot
-                                                                    .connectionState ==
-                                                                    ConnectionState
-                                                                        .waiting && !snapshot.hasData) {
-                                                                  return SizedBox
-                                                                      .shrink();
-                                                                }
-                                                                if (snapshot
-                                                                    .hasData) {
-                                                                  bool
-                                                                  isFavourite =
-                                                                      snapshot
-                                                                          .data!
-                                                                          .docs
-                                                                          .isNotEmpty;
-                                                                  return StatefulBuilder(
-                                                                    builder: (context,
-                                                                        setState) {
-                                                                      return GestureDetector(
-                                                                        onTap:
-                                                                            () async {
-                                                                          if (isFavourite) {
-                                                                            if (snapshot
-                                                                                .data!
-                                                                                .docs
-                                                                                .isNotEmpty) {
-                                                                              var docId =
-                                                                                  snapshot.data!.docs.first.id;
-                                                                              await FirebaseFirestore.instance.collection('favourites').doc(docId).delete();
-                                                                            }
-                                                                          } else {
-                                                                            await FirebaseFirestore
-                                                                                .instance
-                                                                                .collection('favourites')
-                                                                                .add({
-                                                                              'favourite':
-                                                                              {
-                                                                                'uid': userUid,
-                                                                                'caregiver_uid': userId
-                                                                              },
-                                                                              'created_at':
-                                                                              FieldValue.serverTimestamp(),
-                                                                            });
-                                                                          }
-                                                                          setState(
-                                                                                  () {
-                                                                                isFavourite =
-                                                                                !isFavourite;
-                                                                              });
-                                                                        },
-                                                                        child: Image
-                                                                            .asset(
-                                                                          isFavourite
-                                                                              ? ConstanceData.h33
-                                                                              : ConstanceData.h13,
-                                                                          height:
-                                                                          20,
-                                                                        ),
-                                                                      );
-                                                                    },
-                                                                  );
-                                                                }
-                                                                return SizedBox
-                                                                    .shrink();
-                                                              },
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                StreamBuilder<DatabaseEvent>(
-                                                  stream: FirebaseDatabase.instance
-                                                      .ref("users/$userId/status")
-                                                      .onValue,
-                                                  builder: (context, statusSnap) {
-                                                    final isOnline = statusSnap.hasData &&
-                                                        statusSnap.data!.snapshot.value == "online";
-
-                                                    return FutureBuilder<DocumentSnapshot>(
-                                                      future: FirebaseFirestore.instance
-                                                          .collection('Users')
-                                                          .doc(userId)
-                                                          .get(),
-                                                      builder: (context, userSnap) {
-                                                        // Fallback to asset if we don't yet have a URL
-                                                        ImageProvider imageProvider = AssetImage(ConstanceData.h10);
-
-                                                        if (userSnap.hasData && userSnap.data!.exists) {
-                                                          final data = userSnap.data!.data() as Map<String, dynamic>;
-                                                          final url = data['profileImageUrl'] as String?;
-                                                          if (url != null && url.isNotEmpty) {
-                                                            imageProvider = NetworkImage(url);
-                                                          }
-                                                        }
-
-                                                        return Stack(
-                                                          alignment: Alignment.bottomRight,
-                                                          children: [
-                                                            // CircleAvatar now shows either the network image or your original asset
-                                                            CircleAvatar(
-                                                              radius: 35,
-                                                              backgroundImage: imageProvider,
-                                                            ),
-
-                                                            // “Online” badge
-                                                            if (isOnline)
-                                                              Padding(
-                                                                padding: const EdgeInsets.all(1),
-                                                                child: Image.asset(
-                                                                  ConstanceData.h18,
-                                                                  height: 20,
-                                                                ),
-                                                              ),
-                                                          ],
-                                                        );
-                                                      },
-                                                    );
-                                                  },
-                                                ),
-
-                                              ],
-                                            );
-                                          },
-                                        );
-                                      },
-                                    ),
-                                  );
-                                },
-                              ),*/
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )));
+          opacity: widget.animationController,
+          child: Transform(
+            transform: Matrix4.translationValues(
+              0.0,
+              40 * (1.0 - widget.animationController.value),
+              0.0,
+            ),
+            child: child, // Uses the pre-built child so it doesn't rebuild
+          ),
+        );
       },
+      child: Scaffold(
+        body: Padding(
+          padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: MediaQuery.of(context).padding.top + 10,
+              bottom: MediaQuery.of(context).padding.bottom),
+          child: Column(
+            children: [
+              _buildHeader(context, user),
+              SizedBox(height: 10),
+              Expanded(
+                child: ListView(
+                  controller: controller, // Moved controller here
+                  padding: EdgeInsets.zero,
+                  children: [
+                    _buildTopBanners(context, isTablet),
+                    SizedBox(height: 30),
+                    _buildRecommendedSectionHeader(context),
+                    _buildCaregiverList(context, screenWidth, user),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
+
+  // Header, Notification, and Banners remain largely the same, just slightly cleaned up
+  Widget _buildHeader(BuildContext context, User? user) {
+    // ... (Keep your existing _buildHeader code here) ...
+    return Row(
+      children: [
+        ClipOval(
+          child: _profileImageUrl != null
+              ? CachedNetworkImage(
+            imageUrl: _profileImageUrl!,
+            width: 60,
+            height: 60,
+            fit: BoxFit.cover,
+            placeholder: (context, url) => Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: Container(width: 60, height: 60, color: Colors.grey[300]),
+            ),
+            errorWidget: (context, url, error) => Icon(Icons.error),
+          )
+              : Image.asset(ConstanceData.b26, width: 60, height: 60, fit: BoxFit.cover),
+        ),
+        SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Good Day!", style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: 12)),
+            SizedBox(height: 5),
+            Text(_username, style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        Spacer(),
+        _buildNotificationIcon(context, user),
+      ],
+    );
+  }
+
+  Widget _buildNotificationIcon(BuildContext context, User? user) {
+    // ... (Keep your existing _buildNotificationIcon code here) ...
+    return Stack(
+      alignment: Alignment.topRight,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8.0),
+          child: InkWell(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationApplicationScreen())),
+            child: Container(
+              height: 40,
+              width: 40,
+              decoration: BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.isLightTheme ? Color.fromARGB(255, 231, 231, 231) : Colors.transparent,
+                    blurRadius: 6.0, spreadRadius: 2.0, offset: Offset(0.0, 0.0),
+                  )
+                ],
+                color: Theme.of(context).cardColor,
+                borderRadius: BorderRadius.all(Radius.circular(15)),
+              ),
+              child: Center(child: Image.asset(ConstanceData.h7, height: 20)),
+            ),
+          ),
+        ),
+        StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance
+              .collection('notifications')
+              .where('user_id', isEqualTo: user?.uid)
+              .where('seen', isEqualTo: false)
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) return const SizedBox();
+            int unseenCount = snapshot.data!.docs.length;
+            return unseenCount > 0
+                ? CircleAvatar(
+              radius: 10, backgroundColor: Color(0xFFFA4169),
+              child: Text(unseenCount.toString(), style: Theme.of(context).textTheme.bodyLarge!.copyWith(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
+            )
+                : const SizedBox();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTopBanners(BuildContext context, bool isTablet) {
+    // ... (Keep your existing _buildTopBanners code here) ...
+    return SizedBox(
+      height: 150,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          _buildBanner(context, ConstanceData.h30, "Check out your saved caregivers \n", "My Favourites", HexColor("#FA4169"), HexColor("#6A104A"), () => Navigator.push(context, MaterialPageRoute(builder: (_) => MyFavoritesScreen()))),
+          SizedBox(width: 20),
+          _buildBanner(context, ConstanceData.h8, _isCaregiver ? "You need to update your caregiver profile" : "Setup your account profile.", _isCaregiver ? "Update Care Giver Profile" : "Update Profile", HexColor("#FE9870"), Colors.white, () => Navigator.push(context, MaterialPageRoute(builder: (_) => _isCaregiver ? UserDetailsPage() : MoreMyProfileScreen()))),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBanner(BuildContext context, String image, String title, String btnText, Color btnColor, Color titleColor, VoidCallback onTap) {
+    // ... (Keep your existing _buildBanner code here) ...
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Image.asset(image, height: 150),
+        Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: 12, color: titleColor, fontWeight: FontWeight.bold)),
+            SizedBox(height: 20),
+            InkWell(
+              onTap: onTap,
+              child: Container(
+                height: 40, width: 180,
+                decoration: BoxDecoration(color: btnColor, borderRadius: BorderRadius.all(Radius.circular(15))),
+                child: Center(child: Text(btnText, textAlign: TextAlign.center, style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold))),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRecommendedSectionHeader(BuildContext context) {
+    // ... (Keep your existing _buildRecommendedSectionHeader code here) ...
+    return Row(
+      children: [
+        Text("Recommended for You", style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.bold)),
+        Spacer(),
+        InkWell(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FindScreen(animationController: _animationController, page: "1"))),
+          child: Text("See All", style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: 12, color: Theme.of(context).primaryColor)),
+        ),
+        SizedBox(width: 5),
+        Image.asset(AppTheme.isLightTheme ? ConstanceData.h9 : ConstanceData.dh9, height: 20),
+      ],
+    );
+  }
+
+  // --- FIX: List Builder no longer relies on a FutureBuilder ---
+  Widget _buildCaregiverList(BuildContext context, double screenWidth, User? currentUser) {
+    if (_caregivers.isEmpty && _isFetchingCaregivers) {
+      return _buildSkeletonList();
+    }
+
+    if (_caregivers.isEmpty && !_isFetchingCaregivers) {
+      return Center(child: Padding(padding: EdgeInsets.only(top: 50), child: Text("No caregivers found")));
+    }
+
+    if (screenWidth > 900) {
+      return Column(
+        children: [
+          GridView.builder(
+            shrinkWrap: true,
+            physics: NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.only(top: 10),
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 300,
+              mainAxisExtent: 155,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+            ),
+            itemCount: _caregivers.length,
+            itemBuilder: (context, index) {
+              // Extracted list item to its own widget
+              return CaregiverCard(doc: _caregivers[index], user: currentUser, isCompact: true);
+            },
+          ),
+          if (_hasMore) _buildLoadMoreButton(),
+        ],
+      );
+    } else {
+      return Column(
+        children: [
+          ListView.builder(
+            shrinkWrap: true,
+            physics: NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            itemCount: _caregivers.length,
+            itemBuilder: (context, index) {
+              return CaregiverCard(doc: _caregivers[index], user: currentUser, isCompact: false);
+            },
+          ),
+          if (_hasMore) _buildLoadMoreButton(),
+        ],
+      );
+    }
+  }
+
+  Widget _buildLoadMoreButton() {
+    return Padding(
+      padding: EdgeInsets.all(16.0),
+      child: ElevatedButton(
+        onPressed: _isFetchingCaregivers ? null : _fetchCaregivers,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.blue,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        ),
+        child: _isFetchingCaregivers
+            ? SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+            : Text('Load More'),
+      ),
+    );
+  }
+
   Widget _buildSkeletonList() {
     return ListView.builder(
       key: ValueKey('skeleton'),
       shrinkWrap: true,
       physics: NeverScrollableScrollPhysics(),
-      itemCount: 3, // Show 3 skeleton cards
+      itemCount: 3,
       itemBuilder: (context, index) {
         return Padding(
           padding: const EdgeInsets.all(18.0),
           child: Shimmer.fromColors(
             baseColor: Colors.grey[300]!,
             highlightColor: Colors.grey[100]!,
+            child: Container(width: double.infinity, height: 150, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.all(Radius.circular(15)))),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// --- NEW: Extracted List Item Widget ---
+// Extracting this prevents the expensive FutureBuilders (images/ratings) from rebuilding constantly
+class CaregiverCard extends StatelessWidget {
+  final DocumentSnapshot doc;
+  final User? user;
+  final bool isCompact;
+
+  const CaregiverCard({Key? key, required this.doc, required this.user, required this.isCompact}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    var data = doc.data() as Map<String, dynamic>;
+    String userId = doc.id;
+    String userUid = user?.uid ?? "";
+
+    return Stack(
+      alignment: Alignment.topLeft,
+      children: [
+        Padding(
+          padding: EdgeInsets.all(isCompact ? 8 : 18),
+          child: GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CaregiverProfileScollScreen(receiverUid: userId))),
             child: Container(
               width: double.infinity,
               decoration: BoxDecoration(
-                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.isLightTheme ? Color.fromARGB(255, 231, 231, 231) : Colors.transparent,
+                    blurRadius: 6.0, spreadRadius: 2.0, offset: Offset(0.0, 0.0),
+                  )
+                ],
+                color: Theme.of(context).cardColor,
                 borderRadius: BorderRadius.all(Radius.circular(15)),
               ),
               child: Padding(
-                padding: const EdgeInsets.all(15.0),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: EdgeInsets.only(left: isCompact ? 10.0 : 5.0, top: isCompact ? 10.0 : 15.0, right: 10.0, bottom: isCompact ? 10.0 : 15.0),
+                child: Stack(
+                  alignment: Alignment.topRight,
                   children: [
-                    // Profile image skeleton
-                    Container(
-                      width: 70,
-                      height: 70,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.grey,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: data['verified'] == true ? CrossAxisAlignment.end : CrossAxisAlignment.center,
+                          mainAxisAlignment: MainAxisAlignment.start,
+                          children: [
+                            if (!isCompact) ...[
+                              Column(
+                                children: [
+                                  Visibility(visible: data['verified'] == true, child: Image.asset(ConstanceData.e02, height: 30)),
+                                  data['verified'] == true ? SizedBox(height: 10) : SizedBox(height: 30),
+                                  SizedBox(width: 30),
+                                ],
+                              ),
+                              SizedBox(width: 30),
+                            ],
+                            if (isCompact) SizedBox(width: 65),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    data['userInfo']['fullName'],
+                                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: isCompact ? 11 : 12, fontWeight: FontWeight.bold),
+                                  ),
+                                  SizedBox(height: isCompact ? 4 : 10),
+                                  _buildInfoRow(context, ConstanceData.e01, "Pref", data['availabilityData']['locationPreferences'], isCompact),
+                                  SizedBox(height: isCompact ? 4 : 10),
+                                  _buildInfoRow(context, ConstanceData.h15, "", data['userInfo']['address'], isCompact),
+                                  SizedBox(height: isCompact ? 4 : 10),
+                                  _buildHoursAndCareRow(context, data, isCompact),
+                                  SizedBox(height: isCompact ? 4 : 10),
+                                  _buildRatingRow(context, userId, isCompact),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    SizedBox(width: 20),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Name skeleton
-                          Container(
-                            width: double.infinity,
-                            height: 16,
-                            color: Colors.grey,
-                          ),
-                          SizedBox(height: 12),
-                          // Preference skeleton
-                          Container(
-                            width: 120,
-                            height: 14,
-                            color: Colors.grey,
-                          ),
-                          SizedBox(height: 10),
-                          // Address skeleton
-                          Container(
-                            width: double.infinity,
-                            height: 14,
-                            color: Colors.grey,
-                          ),
-                          SizedBox(height: 10),
-                          // Working hours skeleton
-                          Container(
-                            width: 180,
-                            height: 14,
-                            color: Colors.grey,
-                          ),
-                          SizedBox(height: 10),
-                          // Rating skeleton
-                          Container(
-                            width: 100,
-                            height: 14,
-                            color: Colors.grey,
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Favorite icon skeleton
-                    Container(
-                      width: 20,
-                      height: 20,
-                      color: Colors.grey,
-                    ),
+                    _buildFavoriteButton(userId, userUid),
                   ],
                 ),
               ),
             ),
           ),
+        ),
+        _buildProfileImage(userId, isCompact),
+      ],
+    );
+  }
+
+  // (Helper methods _buildInfoRow, _buildHoursAndCareRow, _buildRatingRow, _buildFavoriteButton, _buildProfileImage go here.
+  // They are identical to your original code, just moved inside this class).
+
+  Widget _buildInfoRow(BuildContext context, String icon, String label, String value, bool isCompact) {
+    return Row(
+      children: [
+        Image.asset(icon, height: isCompact ? 14 : 18),
+        SizedBox(width: 5),
+        if (label.isNotEmpty) ...[
+          Text(label, style: Theme.of(context).textTheme.displayLarge!.copyWith(fontWeight: FontWeight.bold, fontSize: isCompact ? 8 : 10)),
+          SizedBox(width: 5),
+        ],
+        Expanded(child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: isCompact ? 8 : 10, color: Theme.of(context).disabledColor))),
+      ],
+    );
+  }
+
+  Widget _buildHoursAndCareRow(BuildContext context, Map<String, dynamic> data, bool isCompact) {
+    return Row(
+      children: [
+        Image.asset(ConstanceData.b5, height: isCompact ? 14 : 18),
+        SizedBox(width: 5),
+        Text("${data['availabilityData']['workingHours']['start_time']} - ${data['availabilityData']['workingHours']['end_time']}", style: Theme.of(context).textTheme.displayLarge!.copyWith(fontWeight: FontWeight.bold, fontSize: isCompact ? 8 : 10)),
+        SizedBox(width: 5),
+        Expanded(child: Text("Care for ${data['userCare']['count']}", maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: isCompact ? 8 : 10, color: Theme.of(context).disabledColor))),
+      ],
+    );
+  }
+
+  Widget _buildRatingRow(BuildContext context, String userId, bool isCompact) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('user_feedback').where('caregiver_uid', isEqualTo: userId).orderBy('created_at', descending: true).snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return Row(
+            children: [
+              Image.asset(ConstanceData.h16, height: isCompact ? 12 : 15),
+              Text("0.0", style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: isCompact ? 10 : 12, fontWeight: FontWeight.bold)),
+              Text(" (0)", style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: isCompact ? 10 : 12, color: Theme.of(context).disabledColor)),
+            ],
+          );
+        }
+
+        var remarks = snapshot.data!.docs;
+        int totalRemarks = remarks.length;
+        double totalRating = 0.0;
+        for (var doc in remarks) {
+          var remarkData = doc.data() as Map<String, dynamic>;
+          if (remarkData.containsKey('rating')) {
+            totalRating += (remarkData['rating'] as num).toDouble();
+          }
+        }
+        double averageRating = totalRemarks > 0 ? totalRating / totalRemarks : 0.0;
+
+        return Row(
+          children: [
+            Image.asset(ConstanceData.h16, height: isCompact ? 12 : 15),
+            Text(averageRating.toStringAsFixed(1), style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: isCompact ? 10 : 12, fontWeight: FontWeight.bold)),
+            Text(" ($totalRemarks)", style: Theme.of(context).textTheme.displayLarge!.copyWith(fontSize: isCompact ? 10 : 12, color: Theme.of(context).disabledColor)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFavoriteButton(String caregiverId, String userUid) {
+    return FutureBuilder<QuerySnapshot>(
+      future: FirebaseFirestore.instance.collection('favourites').where('favourite.uid', isEqualTo: userUid).where('favourite.caregiver_uid', isEqualTo: caregiverId).get(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return SizedBox.shrink();
+        bool isFavourite = snapshot.data!.docs.isNotEmpty;
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return GestureDetector(
+              onTap: () async {
+                if (isFavourite) {
+                  var docId = snapshot.data!.docs.first.id;
+                  await FirebaseFirestore.instance.collection('favourites').doc(docId).delete();
+                } else {
+                  await FirebaseFirestore.instance.collection('favourites').add({'favourite': {'uid': userUid, 'caregiver_uid': caregiverId}, 'created_at': FieldValue.serverTimestamp()});
+                }
+                setState(() => isFavourite = !isFavourite);
+              },
+              child: Image.asset(isFavourite ? ConstanceData.h33 : ConstanceData.h13, height: 20),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildProfileImage(String userId, bool isCompact) {
+    return StreamBuilder<DatabaseEvent>(
+      stream: FirebaseDatabase.instance.ref("users/$userId/status").onValue,
+      builder: (context, statusSnap) {
+        final isOnline = statusSnap.hasData && statusSnap.data!.snapshot.value == "online";
+        return FutureBuilder<DocumentSnapshot>(
+          future: FirebaseFirestore.instance.collection('Users').doc(userId).get(),
+          builder: (context, userSnap) {
+            String? url;
+            if (userSnap.hasData && userSnap.data!.exists) {
+              final data = userSnap.data!.data() as Map<String, dynamic>;
+              url = data['profileImageUrl'];
+            }
+
+            return Positioned(
+              left: isCompact ? 15 : 0, top: isCompact ? 15 : 0,
+              child: Stack(
+                alignment: Alignment.bottomRight,
+                children: [
+                  ClipOval(
+                    child: url != null && url.isNotEmpty
+                        ? CachedNetworkImage(
+                      imageUrl: url, width: isCompact ? 50 : 70, height: isCompact ? 50 : 70, fit: BoxFit.cover,
+                      placeholder: (context, url) => Shimmer.fromColors(baseColor: Colors.grey[300]!, highlightColor: Colors.grey[100]!, child: Container(width: 50, height: 50, color: Colors.grey[300])),
+                      errorWidget: (context, url, error) => Image.asset(ConstanceData.h10, width: 50, height: 50),
+                    )
+                        : Image.asset(ConstanceData.h10, width: isCompact ? 50 : 70, height: isCompact ? 50 : 70, fit: BoxFit.cover),
+                  ),
+                  if (isOnline) Padding(padding: const EdgeInsets.all(1), child: Image.asset(ConstanceData.h18, height: isCompact ? 15 : 20)),
+                ],
+              ),
+            );
+          },
         );
       },
     );

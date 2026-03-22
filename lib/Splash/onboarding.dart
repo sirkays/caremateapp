@@ -18,185 +18,176 @@ class _OnBoardingScreenState extends State<OnBoardingScreen> {
   int pageNumber = 0;
 
   final PageController _pageController = PageController();
+
   @override
   Widget build(BuildContext context) {
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final bool isTablet = screenWidth > 600;
+
     return Scaffold(
-      body: Column(
-        children: [
-          Expanded(
-            child: PageView(
-              controller: _pageController,
-              onPageChanged: (value) {
-                setState(() {
-                  pageNumber = value;
-                });
-              },
-              children: [
-                onBoardin1(),
-                onBoardin2(),
-                onBoardin3(),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 20,
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: isTablet ? 600 : screenWidth),
+          child: Column(
             children: [
-              CircleAvatar(
-                radius: 4,
-                backgroundColor: pageNumber == 0
-                    ? Theme.of(context).primaryColor
-                    : HexColor("#D9E6FD"),
+              Expanded(
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: (value) {
+                    setState(() {
+                      pageNumber = value;
+                    });
+                  },
+                  children: [
+                    onBoardin1(isTablet),
+                    onBoardin2(isTablet),
+                    onBoardin3(isTablet),
+                  ],
+                ),
               ),
               SizedBox(
-                width: 10,
+                height: 20,
               ),
-              CircleAvatar(
-                radius: 4,
-                backgroundColor: pageNumber == 1
-                    ? Theme.of(context).primaryColor
-                    : HexColor("#D9E6FD"),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircleAvatar(
+                    radius: 4,
+                    backgroundColor: pageNumber == 0
+                        ? Theme.of(context).primaryColor
+                        : HexColor("#D9E6FD"),
+                  ),
+                  SizedBox(
+                    width: 10,
+                  ),
+                  CircleAvatar(
+                    radius: 4,
+                    backgroundColor: pageNumber == 1
+                        ? Theme.of(context).primaryColor
+                        : HexColor("#D9E6FD"),
+                  ),
+                  SizedBox(
+                    width: 10,
+                  ),
+                  CircleAvatar(
+                    radius: 4,
+                    backgroundColor: pageNumber == 2
+                        ? Theme.of(context).primaryColor
+                        : HexColor("#D9E6FD"),
+                  )
+                ],
               ),
               SizedBox(
-                width: 10,
+                height: 20,
               ),
-              CircleAvatar(
-                radius: 4,
-                backgroundColor: pageNumber == 2
-                    ? Theme.of(context).primaryColor
-                    : HexColor("#D9E6FD"),
-              )
-            ],
-          ),
-          SizedBox(
-            height: 20,
-          ),
-          Padding(
-            padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                bottom: MediaQuery.of(context).padding.bottom + 16),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => LoginScreen(),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            height: 45,
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              color: AppTheme.isLightTheme
-                                  ? Colors.white
-                                  : HexColor("#3A3A3C"),
-                              border: Border.all(
-                                color: AppTheme.isLightTheme
-                                    ? Theme.of(context).primaryColor
-                                    : HexColor("#3A3A3C"),
-                              ),
-                              borderRadius:
-                                  BorderRadius.all(Radius.circular(10)),
-                            ),
-                            child: Center(
-                              child: Text(
-                                "Log In",
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyLarge!
-                                    .copyWith(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.isLightTheme
-                                          ? Theme.of(context).primaryColor
-                                          : Colors.white,
-                                    ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 15,
-                      ),
-                      Expanded(
-                          child: MyButton(
-                              btnName: "Sign Up",
-                              click: () {
+              Padding(
+                padding: EdgeInsets.only(
+                    left: 16,
+                    right: 16,
+                    bottom: MediaQuery.of(context).padding.bottom + 16),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () {
                                 Navigator.push(
                                   context,
                                   MaterialPageRoute(
-                                    builder: (_) => SignUpStep1Screen(),
+                                    builder: (_) => LoginScreen(),
                                   ),
                                 );
-                              }))
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  height: 30,
-                ),
-                /*Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      "Find a care job. ",
-                      style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                          fontSize: 12, color: Theme.of(context).disabledColor),
+                              },
+                              child: Container(
+                                height: 45,
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: AppTheme.isLightTheme
+                                      ? Colors.white
+                                      : HexColor("#3A3A3C"),
+                                  border: Border.all(
+                                    color: AppTheme.isLightTheme
+                                        ? Theme.of(context).primaryColor
+                                        : HexColor("#3A3A3C"),
+                                  ),
+                                  borderRadius:
+                                      BorderRadius.all(Radius.circular(10)),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    "Log In",
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyLarge!
+                                        .copyWith(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppTheme.isLightTheme
+                                              ? Theme.of(context).primaryColor
+                                              : Colors.white,
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 15,
+                          ),
+                          Expanded(
+                              child: MyButton(
+                                  btnName: "Sign Up",
+                                  click: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => SignUpStep1Screen(),
+                                      ),
+                                    );
+                                  }))
+                        ],
+                      ),
                     ),
-                    Text(" Get here",
-                        style: Theme.of(context)
-                            .textTheme
-                            .displayLarge!
-                            .copyWith(
-                                fontSize: 12,
-                                color: Theme.of(context).primaryColor))
+                    SizedBox(
+                      height: 20,
+                    ),
                   ],
-                ),*/
-                SizedBox(
-                  height: 20,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget onBoardin1() {
+  Widget onBoardin1(bool isTablet) {
     return Padding(
       padding: EdgeInsets.only(
           left: 16,
           right: 16,
-          top: MediaQuery.of(context).padding.top + 60,
-          bottom: MediaQuery.of(context).padding.bottom + 16),
+          top: MediaQuery.of(context).padding.top + (isTablet ? 40 : 60),
+          bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text("Find the right trusted \ncaregiver for your family",
               style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 18,
+                    fontSize: isTablet ? 24 : 18,
                   )),
           SizedBox(
-            height: 40,
+            height: isTablet ? 30 : 40,
           ),
           Expanded(
-            child: Image.asset(
-              AppTheme.isLightTheme ? ConstanceData.ob1 : ConstanceData.dob1,
-              fit: BoxFit.fill,
-              width: MediaQuery.of(context).size.width,
+            child: Center(
+              child: Image.asset(
+                AppTheme.isLightTheme ? ConstanceData.ob1 : ConstanceData.dob1,
+                fit: BoxFit.contain,
+                width: double.infinity,
+              ),
             ),
           ),
         ],
@@ -204,54 +195,62 @@ class _OnBoardingScreenState extends State<OnBoardingScreen> {
     );
   }
 
-  Widget onBoardin2() {
+  Widget onBoardin2(bool isTablet) {
     return Padding(
       padding: EdgeInsets.only(
           left: 16,
           right: 16,
-          top: MediaQuery.of(context).padding.top + 60,
-          bottom: MediaQuery.of(context).padding.bottom + 16),
+          top: MediaQuery.of(context).padding.top + (isTablet ? 40 : 60),
+          bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text("Share your needs by \ncreating a job post",
               style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 18,
+                    fontSize: isTablet ? 24 : 18,
                   )),
           SizedBox(
-            height: 40,
+            height: isTablet ? 30 : 40,
           ),
-          Image.asset(
-            AppTheme.isLightTheme ? ConstanceData.ob2 : ConstanceData.dob2,
-            fit: BoxFit.fill,
-            width: MediaQuery.of(context).size.width,
+          Expanded(
+            child: Center(
+              child: Image.asset(
+                AppTheme.isLightTheme ? ConstanceData.ob2 : ConstanceData.dob2,
+                fit: BoxFit.contain,
+                width: double.infinity,
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget onBoardin3() {
+  Widget onBoardin3(bool isTablet) {
     return Padding(
       padding: EdgeInsets.only(
           left: 16,
           right: 16,
-          top: MediaQuery.of(context).padding.top + 60,
-          bottom: MediaQuery.of(context).padding.bottom + 16),
+          top: MediaQuery.of(context).padding.top + (isTablet ? 40 : 60),
+          bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text("Make fast and easy \npayments through the app now.",
               style: Theme.of(context).textTheme.displayLarge!.copyWith(
-                    fontSize: 18,
+                    fontSize: isTablet ? 24 : 18,
                   )),
           SizedBox(
-            height: 40,
+            height: isTablet ? 30 : 40,
           ),
-          Image.asset(
-            AppTheme.isLightTheme ? ConstanceData.ob3 : ConstanceData.dob3,
-            fit: BoxFit.fill,
-            width: MediaQuery.of(context).size.width,
+          Expanded(
+            child: Center(
+              child: Image.asset(
+                AppTheme.isLightTheme ? ConstanceData.ob3 : ConstanceData.dob3,
+                fit: BoxFit.contain,
+                width: double.infinity,
+              ),
+            ),
           ),
         ],
       ),

@@ -272,10 +272,12 @@ class _MoreMyPostScreenState extends State<MoreMyPostScreen> {
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting &&
                         !snapshot.hasData) {
-                      return _buildSkeletonList();
+                      // Wrapped in Expanded
+                      return Expanded(child: _buildSkeletonList());
                     }
                     if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                      return Center(child: Text("No results found"));
+                      // Wrapped in Expanded so it centers properly in the remaining space
+                      return Expanded(child: Center(child: Text("No results found")));
                     }
 
                     var requests = snapshot.data!.docs;
