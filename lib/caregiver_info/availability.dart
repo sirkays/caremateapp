@@ -1,27 +1,11 @@
-import 'package:caremate/Widget/buttons.dart';
-import 'package:caremate/Widget/textfields.dart';
+import 'package:caremate/caregiver_info/_responsive_form.dart';
 import 'package:caremate/caregiver_info/background_check.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 
-enum DayPeriod { am, pm }
-
-extension TimeOfDayExtension on TimeOfDay {
-  int get hourOfPeriod {
-    if (hour == 0) return 12;
-    if (hour == 12) return 12;
-    return hour % 12;
-  }
-
-  DayPeriod get period => hour < 12 ? DayPeriod.am : DayPeriod.pm;
-}
-
 class AvailabilityPage extends StatefulWidget {
   final String userUid;
-  const AvailabilityPage({
-    super.key,
-    required this.userUid
-  });
+  const AvailabilityPage({super.key, required this.userUid});
 
   @override
   State<AvailabilityPage> createState() => _AvailabilityPageState();
@@ -29,11 +13,19 @@ class AvailabilityPage extends StatefulWidget {
 
 class _AvailabilityPageState extends State<AvailabilityPage> {
   final _formKey = GlobalKey<FormState>();
-  final TextEditingController _locationPreferenceController = TextEditingController();
+  final _locationPreferenceController = TextEditingController();
+
   TimeOfDay? _startTime;
   TimeOfDay? _endTime;
-  bool? _travelWillingness;
+  bool _travelWillingness = false;
   bool _isLoading = true;
+  bool _isSaving = false;
+
+  final List<String> _locationOptions = const [
+    'Nearby',
+    'Within City',
+    'Anywhere',
+  ];
 
   @override
   void initState() {
@@ -41,468 +33,361 @@ class _AvailabilityPageState extends State<AvailabilityPage> {
     _loadUserData();
   }
 
-  // Custom hour picker function
-  Future<TimeOfDay?> _selectHour12(BuildContext context, TimeOfDay initialTime) async {
-    // Convert to 12-hour format
-    int initialHour12 = initialTime.hourOfPeriod;
-    String initialPeriod = initialTime.hour < 12 ? 'AM' : 'PM';
+  @override
+  void dispose() {
+    _locationPreferenceController.dispose();
+    super.dispose();
+  }
 
-    // Create state holders
-    int selectedHour = initialHour12;
-    String selectedPeriod = initialPeriod;
+  Future<void> _loadUserData() async {
+    final box = await Hive.openBox('userData_${widget.userUid}');
+    final userData = Map<String, dynamic>.from(
+      box.get('availabilityData', defaultValue: <String, dynamic>{}),
+    );
 
-    TimeOfDay? result = await showDialog<TimeOfDay>(
+    if (!mounted) return;
+
+    setState(() {
+      if (userData['workingHours'] is Map) {
+        final workingHours =
+        Map<String, dynamic>.from(userData['workingHours'] as Map);
+
+        final start = (workingHours['start_time'] ?? '').toString();
+        final end = (workingHours['end_time'] ?? '').toString();
+
+        if (start.contains(':')) {
+          final parts = start.split(':');
+          _startTime = TimeOfDay(
+            hour: int.tryParse(parts.first) ?? 9,
+            minute: int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0,
+          );
+        }
+
+        if (end.contains(':')) {
+          final parts = end.split(':');
+          _endTime = TimeOfDay(
+            hour: int.tryParse(parts.first) ?? 17,
+            minute: int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0,
+          );
+        }
+      }
+
+      final savedLocation = (userData['locationPreferences'] ?? '').toString();
+      _locationPreferenceController.text =
+      _locationOptions.contains(savedLocation) ? savedLocation : '';
+
+      _travelWillingness = userData['travelWillingness'].toString() == 'true';
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _pickTime({required bool isStart}) async {
+    final initial = isStart
+        ? (_startTime ?? const TimeOfDay(hour: 9, minute: 0))
+        : (_endTime ?? const TimeOfDay(hour: 17, minute: 0));
+
+    final picked = await showTimePicker(
       context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            return AlertDialog(
-              title: const Center(child: Text("Select Hour")),
-              content: SizedBox(
-                width: double.maxFinite,
-                height: 300,
-                child: Column(
-                  children: [
-                    // AM/PM Toggle
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        InkWell(
-                          onTap: () {
-                            setStateDialog(() {
-                              selectedPeriod = 'AM';
-                            });
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: selectedPeriod == 'AM'
-                                  ? const Color(0xFF53C4FE)
-                                  : Colors.grey.shade200,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              "AM",
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: selectedPeriod == 'AM'
-                                    ? Colors.white
-                                    : Colors.black,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        InkWell(
-                          onTap: () {
-                            setStateDialog(() {
-                              selectedPeriod = 'PM';
-                            });
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: selectedPeriod == 'PM'
-                                  ? const Color(0xFF53C4FE)
-                                  : Colors.grey.shade200,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              "PM",
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: selectedPeriod == 'PM'
-                                    ? Colors.white
-                                    : Colors.black,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
+      initialTime: initial,
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: Color(0xFF53C4FE),
+              onPrimary: Colors.black, // text on selected chip/circle
+              surface: Colors.white,
+              onSurface: Colors.black, // general dialog text
+            ),
+            timePickerTheme: TimePickerThemeData(
+              backgroundColor: Colors.white,
+              hourMinuteColor: const Color(0xFFF3F4F6),
+              hourMinuteTextColor: Colors.black,
+              dayPeriodColor: const Color(0xFFF3F4F6),
+              dayPeriodTextColor: Colors.black,
+              dialBackgroundColor: const Color(0xFFF8FAFC),
+              dialHandColor: const Color(0xFF53C4FE),
+              dialTextColor: Colors.black,
 
-                    // Hour Grid
-                    Expanded(
-                      child: GridView.builder(
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
-                          childAspectRatio: 1.5,
-                        ),
-                        itemCount: 12,
-                        itemBuilder: (context, index) {
-                          final hour = index + 1;
-                          final isSelected = hour == selectedHour;
-                          return InkWell(
-                            onTap: () {
-                              setStateDialog(() {
-                                selectedHour = hour;
-                              });
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? const Color(0xFF53C4FE)
-                                    : Colors.lightBlue.shade50,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  hour.toString(),
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: isSelected ? Colors.white : Colors.black,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+              // selected hour/minute text
+              hourMinuteTextStyle: const TextStyle(
+                color: Colors.black,
+                fontSize: 32,
+                fontWeight: FontWeight.w700,
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
-                ),
-                TextButton(
-                  onPressed: () {
-                    // Convert back to 24-hour format
-                    int hour24 = selectedPeriod == 'AM'
-                        ? (selectedHour == 12 ? 0 : selectedHour)
-                        : (selectedHour == 12 ? 12 : selectedHour + 12);
 
-                    Navigator.pop(context, TimeOfDay(hour: hour24, minute: 0));
-                  },
-                  child: const Text("OK", style: TextStyle(color: Color(0xFF53C4FE))),
-                ),
-              ],
-            );
-          },
+              helpTextStyle: const TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.w600,
+              ),
+              entryModeIconColor: Colors.black,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+            ),
+          ),
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
     );
 
-    return result;
+    if (picked == null) return;
+
+    setState(() {
+      if (isStart) {
+        _startTime = picked;
+      } else {
+        _endTime = picked;
+      }
+    });
   }
 
-  // Format time for display
-  String _formatTime12(TimeOfDay time) {
-    final hour = time.hourOfPeriod;
-    final period = time.hour < 12 ? 'AM' : 'PM';
-    return '$hour $period';
+  String _formatTime(TimeOfDay? time) {
+    if (time == null) return 'Select time';
+    final hour = time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod;
+    final period = time.period == DayPeriod.am ? 'AM' : 'PM';
+    return '$hour:${time.minute.toString().padLeft(2, '0')} $period';
   }
 
-  // Select start time
-  void _selectStartTime() async {
-    final picked = await _selectHour12(
-        context,
-        _startTime ?? const TimeOfDay(hour: 9, minute: 0)
-    );
-    if (picked != null) setState(() => _startTime = picked);
-  }
-
-  // Select end time
-  void _selectEndTime() async {
-    final picked = await _selectHour12(
-        context,
-        _endTime ?? const TimeOfDay(hour: 17, minute: 0)
-    );
-    if (picked != null) setState(() => _endTime = picked);
-  }
-
-  Future<void> _loadUserData() async {
-    var box = await Hive.openBox('userData_${widget.userUid}');
-    final userData = Map<String, dynamic>.from(box.get('availabilityData', defaultValue: {}));
-    if (userData.isNotEmpty) {
-      setState(() {
-        if (userData['workingHours'] != null) {
-          final start = userData['workingHours']['start_time'];
-          final end = userData['workingHours']['end_time'];
-
-          // Parse time and set minutes to 0
-          _startTime = TimeOfDay(
-            hour: int.parse(start.split(':')[0]),
-            minute: 0,
-          );
-          _endTime = TimeOfDay(
-            hour: int.parse(end.split(':')[0]),
-            minute: 0,
-          );
-        }
-
-        _locationPreferenceController.text = userData['locationPreferences'] ?? '';
-        _travelWillingness = userData['travelWillingness'] == 'true';
-        _isLoading = false;
-      });
-    } else {
-      setState(() {
-        _isLoading = false;
-      });
+  Future<void> _saveAvailabilityData() async {
+    final form = _formKey.currentState;
+    if (form == null) {
+      showAppMessage(context, 'Form is not ready.', error: true);
+      return;
     }
-  }
 
-  Future<void> saveAvailabilityData() async {
-    if (_formKey.currentState!.validate()) {
-      _formKey.currentState!.save();
-      var box = await Hive.openBox('userData_${widget.userUid}');
+    if (!form.validate()) return;
 
-      Map<String, dynamic> availabilityData = {
-        'workingHours': (_startTime != null && _endTime != null)
-            ? {
-          // Save time with minutes set to 00
-          'start_time': '${_startTime!.hour}:00',
-          'end_time': '${_endTime!.hour}:00'
-        }
-            : '',
-        'locationPreferences': _locationPreferenceController.text,
+    if (_startTime == null || _endTime == null) {
+      showAppMessage(
+        context,
+        'Please select your working start and end time.',
+        error: true,
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    try {
+      final box = await Hive.openBox('userData_${widget.userUid}');
+      await box.put('availabilityData', <String, dynamic>{
+        'workingHours': {
+          'start_time': '${_startTime!.hour}:${_startTime!.minute.toString().padLeft(2, '0')}',
+          'end_time': '${_endTime!.hour}:${_endTime!.minute.toString().padLeft(2, '0')}',
+        },
+        'locationPreferences': _locationPreferenceController.text.trim(),
         'travelWillingness': _travelWillingness.toString(),
-      };
+      });
 
-      await box.put('availabilityData', availabilityData);
+      if (!mounted) return;
 
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => BackgroundChecksPage(userUid: widget.userUid),
+        ),
+      );
+    } finally {
       if (mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => BackgroundChecksPage(userUid: widget.userUid),
-          ),
-        );
+        setState(() => _isSaving = false);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
-        )),
-      );
-    }
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Availability'),
-        surfaceTintColor: Colors.white,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Form(
+    return ResponsiveFormScaffold(
+      title: 'Availability',
+      step: 3,
+      totalSteps: 8,
+      subtitle:
+      'Set your preferred schedule, service area and travel flexibility in a mobile-friendly layout.',
+      isLoading: _isLoading,
+      children: [
+        sectionTitle(
+          'Working schedule',
+          subtitle:
+          'Families can match you faster when your time windows are clear.',
+          icon: Icons.schedule_rounded,
+        ),
+        Form(
           key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  "Step 3 of 7",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          child: Column(
+            children: [
+              responsiveRow(
+                context,
+                [
+                  _TimePickerCard(
+                    label: 'Start time',
+                    value: _formatTime(_startTime),
+                    onTap: () => _pickTime(isStart: true),
+                  ),
+                  _TimePickerCard(
+                    label: 'End time',
+                    value: _formatTime(_endTime),
+                    onTap: () => _pickTime(isStart: false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Theme(
+                data: Theme.of(context).copyWith(
+                  canvasColor: Colors.white,
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  "Provide details about your availability.",
-                  style: TextStyle(fontSize: 14),
-                ),
-                const SizedBox(height: 20),
-
-                // Working Hours Section - Updated with custom hour picker
-                const Text(
-                  "Working Hours",
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text("Start Time", style: TextStyle(fontSize: 12)),
-                          const SizedBox(height: 4),
-                          InkWell(
-                            onTap: _selectStartTime,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: Colors.grey),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.access_time, size: 20, color: Colors.grey),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    _startTime != null
-                                        ? _formatTime12(_startTime!)
-                                        : "Select Time",
-                                    style: TextStyle(
-                                      color: _startTime != null ? Colors.black : Colors.grey,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text("End Time", style: TextStyle(fontSize: 12)),
-                          const SizedBox(height: 4),
-                          InkWell(
-                            onTap: _selectEndTime,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: Colors.grey),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.access_time, size: 20, color: Colors.grey),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    _endTime != null
-                                        ? _formatTime12(_endTime!)
-                                        : "Select Time",
-                                    style: TextStyle(
-                                      color: _endTime != null ? Colors.black : Colors.grey,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                // Location Preference
-                const Text(
-                  "Location Preference",
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                FormField<String>(
-                  initialValue: _locationPreferenceController.text.isEmpty
-                      ? 'none'
+                child: DropdownButtonFormField<String>(
+                  value: _locationPreferenceController.text.isEmpty
+                      ? null
                       : _locationPreferenceController.text,
+                  isExpanded: true,
+                  dropdownColor: Colors.white,
+                  iconEnabledColor: Colors.black,
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  decoration: appInputDecoration(
+                    context,
+                    'Location preference',
+                    prefixIcon: const Icon(
+                      Icons.location_on_outlined,
+                      color: Colors.black,
+                    ),
+                  ),
+                  selectedItemBuilder: (context) {
+                    return _locationOptions.map((location) {
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          location,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.black,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      );
+                    }).toList();
+                  },
+                  items: _locationOptions.map((location) {
+                    return DropdownMenuItem<String>(
+                      value: location,
+                      child: Text(
+                        location,
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontSize: 14,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    setState(() {
+                      _locationPreferenceController.text = value ?? '';
+                    });
+                  },
                   validator: (value) {
-                    if (value == null || value == 'none' || value.isEmpty) {
+                    if (value == null || value.isEmpty) {
                       return 'Please select a location preference';
                     }
                     return null;
                   },
-                  builder: (field) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DropdownMenu(
-                        controller: _locationPreferenceController,
-                        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                        width: MediaQuery.of(context).size.width - 30,
-                        initialSelection: field.value,
-                        dropdownMenuEntries: const [
-                          DropdownMenuEntry(value: "none", label: 'Select Location'),
-                          DropdownMenuEntry(value: "Nearby", label: 'Nearby'),
-                          DropdownMenuEntry(value: "Within City", label: 'Within City'),
-                          DropdownMenuEntry(value: "Anywhere", label: 'Anywhere'),
-                        ],
-                        onSelected: (value) {
-                          field.didChange(value);
-                        },
-                      ),
-                      if (field.hasError)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8.0),
-                          child: Text(
-                            field.errorText!,
-                            style: TextStyle(color: Colors.red[700], fontSize: 12),
-                          ),
-                        ),
-                    ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              SwitchListTile.adaptive(
+                value: _travelWillingness,
+                onChanged: (value) =>
+                    setState(() => _travelWillingness = value),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                title: const Text(
+                  'Willing to travel',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.black,
                   ),
                 ),
-                const SizedBox(height: 16),
-
-                // Travel Willingness
-                const Text(
-                  "Travel Willingness",
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                subtitle: const Text(
+                  'Turn this on if you can commute beyond your immediate area.',
+                  style: TextStyle(color: Colors.black87),
                 ),
-                const SizedBox(height: 8),
-                FormField<bool>(
-                  initialValue: _travelWillingness ?? false,
-                  validator: (value) {
-                    if (value != true) {
-                      return 'Travel willingness is required';
-                    }
-                    return null;
-                  },
-                  builder: (field) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Checkbox(
-                            value: field.value,
-                            activeColor: const Color(0xFF53C4FE),
-                            onChanged: (val) {
-                              field.didChange(val);
-                              setState(() => _travelWillingness = val);
-                            },
-                          ),
-                          const Text('Willing to Travel'),
-                        ],
-                      ),
-                      if (field.hasError)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4.0),
-                          child: Text(
-                            field.errorText!,
-                            style: TextStyle(color: Colors.red[700], fontSize: 12),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Next Button
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: saveAvailabilityData,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF53C4FE),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text(
-                      'Next',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 24),
+              AppPrimaryButton(
+                text: 'Save and continue',
+                onPressed: _isSaving ? null : _saveAvailabilityData,
+                isLoading: _isSaving,
+              ),
+            ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TimePickerCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  const _TimePickerCard({
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF53C4FE).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.access_time_rounded,
+                color: Color(0xFF53C4FE),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Colors.black,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,4 +1,3 @@
-
 // ignore_for_file: prefer_const_constructors, deprecated_member_use, prefer_interpolation_to_compose_strings
 
 import 'package:caremate/Constance/constance.dart';
@@ -6,65 +5,22 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
-  static bool isLightTheme = true;
+  // 1. ADDED: The ValueNotifier that main.dart listens to
+  static ValueNotifier<bool> isLightThemeNotifier = ValueNotifier(true);
+
+  // 2. ADDED: Getters and Setters to keep your existing code from breaking
+  static bool get isLightTheme => isLightThemeNotifier.value;
+  static set isLightTheme(bool value) => isLightThemeNotifier.value = value;
 
   static ThemeData getTheme() {
+    // This now checks the getter above, which reads the notifier's value
     if (isLightTheme) {
       return lightTheme();
     } else {
       return darkTheme();
     }
   }
-/*
-  static TextTheme _buildTextTheme(TextTheme base) {
-    return base.copyWith(
-      titleMedium: GoogleFonts.urbanist(
-          textStyle: TextStyle(color: base.titleMedium!.color, fontSize: 15)),
-      titleSmall: GoogleFonts.urbanist(
-          textStyle: TextStyle(
-              color: base.bodySmall!.color,
-              fontSize: 15,
-              fontWeight: FontWeight.w500)),
-      bodyLarge: GoogleFonts.urbanist(
-          textStyle: TextStyle(color: base.bodyLarge!.color, fontSize: 14)),
-      bodyMedium: GoogleFonts.urbanist(
-          textStyle: TextStyle(color: base.bodyMedium!.color, fontSize: 16)),
-      labelLarge: GoogleFonts.urbanist(
-          textStyle: TextStyle(
-              color: base.labelLarge!.color,
-              fontSize: 14,
-              fontWeight: FontWeight.w500)),
-      displayLarge: GoogleFonts.urbanist(
-          textStyle: TextStyle(
-              color: base.titleMedium!.color,
-              fontSize: 15,
-              fontWeight: FontWeight.w500)),
-      bodySmall: GoogleFonts.urbanist(
-          textStyle: TextStyle(color: base.bodySmall!.color, fontSize: 12)),
-      headlineMedium: GoogleFonts.urbanist(
-          textStyle: TextStyle(color: base.headlineMedium!.color, fontSize: 24)),
-      displaySmall: GoogleFonts.urbanist(
-          textStyle: TextStyle(
-              color: base.displaySmall!.color,
-              fontSize: 40,
-              fontWeight: FontWeight.w600)),
-      displayMedium: GoogleFonts.urbanist(
-          textStyle: TextStyle(color: base.displayMedium!.color, fontSize: 60)),
-      headlineSmall: GoogleFonts.urbanist(
-          textStyle: TextStyle(
-              color: base.headlineSmall!.color,
-              fontSize: 20.5,
-              fontWeight: FontWeight.w700)),
-      titleLarge: GoogleFonts.urbanist(
-          textStyle: TextStyle(
-              color: base.titleLarge!.color,
-              fontSize: 20,
-              fontWeight: FontWeight.w500)),
-      labelSmall: GoogleFonts.urbanist(
-          textStyle: TextStyle(color: base.labelSmall!.color, fontSize: 10)),
-    );
-  }
-*/
+
   static TextTheme _buildTextTheme(TextTheme base) {
     return base.copyWith(
       titleMedium: TextStyle(

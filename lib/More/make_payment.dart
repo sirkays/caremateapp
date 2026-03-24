@@ -74,17 +74,20 @@ class MakePaymentScreen extends StatefulWidget {
 
 class _MakePaymentScreenState extends State<MakePaymentScreen> {
   bool _loadingPlans = true;
-  // Tracks which plan index is currently processing payment
   int? _payingIndex;
   Map<String, dynamic>? _intentPaymentData;
   List<Map<String, dynamic>> _subscriptions = [];
-
-  // Cache subscription status so we don't re-fetch per card rebuild
   Map<String, dynamic>? _cachedSubStatus;
+
+  // IMPORTANT: Update this URL to match your Django server.
+  // Use 10.0.2.2 for Android emulators pointing to local Django (localhost:8000).
+  // Use 127.0.0.1 for iOS simulators.
+  final String _backendUrl = 'http://10.0.2.2:8000/api/create-payment-intent/';
 
   @override
   void initState() {
     super.initState();
+    // Keep your PUBLISHABLE key here. Never put the SECRET key here.
     Stripe.publishableKey =
     'pk_test_51R8LS8P7qhVcR6RnOwFqdXLTdClB6Vw7hJKor7Ikdoa2qKSJSCQQnoA4oSvKz9SKP9O4uZxK4mI1Ri4dQno3lP1N00fxIqybb7';
     Stripe.instance.applySettings();
@@ -134,10 +137,10 @@ class _MakePaymentScreenState extends State<MakePaymentScreen> {
   }
 
   // ── Payment flow ───────────────────────────────────────────────────────────
-  Future<void> _handlePayment(int index, String name, int amount) async {
+  Future<void> _handlePayment(int index, String name) async {
     setState(() => _payingIndex = index);
     try {
-      await _paymentSheetInitialization(amount, 'GBP');
+      await _paymentSheetInitialization(name);
     } catch (e) {
       _showSnack('Payment error: $e', isError: true);
     } finally {
@@ -145,9 +148,9 @@ class _MakePaymentScreenState extends State<MakePaymentScreen> {
     }
   }
 
-  Future<void> _paymentSheetInitialization(int amount, String currency) async {
+  Future<void> _paymentSheetInitialization(String planName) async {
     try {
-      _intentPaymentData = await _makeIntent(amount, currency);
+      _intentPaymentData = await _makeIntent(planName);
       await Stripe.instance.initPaymentSheet(
         paymentSheetParameters: SetupPaymentSheetParameters(
           allowsDelayedPaymentMethods: true,
@@ -156,67 +159,48 @@ class _MakePaymentScreenState extends State<MakePaymentScreen> {
           merchantDisplayName: 'CareMate',
         ),
       );
-      await _presentSheet(amount);
+      await _presentSheet();
     } catch (e) {
       debugPrint('Sheet init error: $e');
       rethrow;
     }
   }
 
-  Future<Map<String, dynamic>> _makeIntent(
-      int amount, String currency) async {
-    final userData = await _fetchUserData();
+  Future<Map<String, dynamic>> _makeIntent(String planName) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw Exception('User not logged in');
+
+    // Get the secure Firebase ID token
+    final idToken = await user.getIdToken();
+
+    // Call your Django Backend
     final response = await http.post(
-      Uri.parse('https://api.stripe.com/v1/payment_intents'),
-      body: {
-        'amount': amount.toString(),
-        'currency': currency,
-        'payment_method_types[]': 'card',
-        'metadata[userId]': userData['userId'],
-        'metadata[name]': userData['userName'],
-        'metadata[email]': userData['userEmail'],
-        'receipt_email': userData['userEmail'],
-      },
+      Uri.parse(_backendUrl),
       headers: {
-        'Authorization':
-        'Bearer sk_test_51R8LS8P7qhVcR6Rn1FUnuDR2oLP8vlDLhlwDMlDEY3xgxZtxIT5sVd8nTzFXexHscUjpSiQPthjrVMbQhwwrVhTL00VGwmMu0f',
-        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $idToken',
       },
+      body: jsonEncode({
+        'planName': planName,
+      }),
     );
-    return jsonDecode(response.body) as Map<String, dynamic>;
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      throw Exception('Server error: ${response.body}');
+    }
   }
 
-  Future<void> _presentSheet(int amount) async {
+  Future<void> _presentSheet() async {
     try {
       await Stripe.instance.presentPaymentSheet();
 
-      final uid = FirebaseAuth.instance.currentUser!.uid;
-      final userData = await _fetchUserData();
-      final expireDate = DateTime.now().add(const Duration(days: 30));
-
-      await FirebaseFirestore.instance
-          .collection('Users')
-          .doc(uid)
-          .update({
-        'userSubscription': userData['userSubscription'],
-        'userSubscriptionExpireDate': Timestamp.fromDate(expireDate),
-      });
-
-      await _recordPayment(
-        planName: userData['userSubscription'] ?? '',
-        userId: uid,
-        amountPaid: amount.toDouble(),
-        expireDate: expireDate,
-      );
-
-      await _createNotification(
-        userId: uid,
-        note:
-        'You subscribed to ${userData['userSubscription']} — expires ${DateFormat.yMMMd().format(expireDate)}',
-        page: 'history',
-      );
-
-      // Refresh subscription status after successful payment
+      // Because Django handles the database updates via Webhooks,
+      // we don't update Firestore here anymore.
+      // We just wait a brief second for the webhook to finish processing,
+      // then refresh the local UI state.
+      await Future.delayed(const Duration(seconds: 2));
       await _fetchSubStatus();
 
       if (mounted) {
@@ -236,54 +220,7 @@ class _MakePaymentScreenState extends State<MakePaymentScreen> {
     }
   }
 
-  // ── Firebase helpers ───────────────────────────────────────────────────────
-  Future<Map<String, dynamic>> _fetchUserData() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) throw Exception('No user signed in');
-    final doc = await FirebaseFirestore.instance
-        .collection('Users')
-        .doc(uid)
-        .get();
-    if (!doc.exists) throw Exception('User document not found');
-    final d = doc.data()!;
-    return {
-      'userId': uid,
-      'userName': d['fullName'],
-      'userEmail': d['email'],
-      'userSubscription': d['userSubscription'],
-    };
-  }
-
-  Future<void> _recordPayment({
-    required String planName,
-    required String userId,
-    required double amountPaid,
-    required DateTime expireDate,
-  }) async {
-    await FirebaseFirestore.instance.collection('PaymentHistory').add({
-      'planName': planName,
-      'userId': userId,
-      'amount': amountPaid,
-      'paymentDate': Timestamp.now(),
-      'subscriptionExpireDate': Timestamp.fromDate(expireDate),
-    });
-  }
-
-  Future<void> _createNotification({
-    required String userId,
-    required String note,
-    required String page,
-  }) async {
-    await FirebaseFirestore.instance.collection('notifications').add({
-      'user_id': userId,
-      'note': note,
-      'page': page,
-      'others': {},
-      'created_at': Timestamp.now(),
-      'seen': false,
-    });
-  }
-
+  // ── UI Helpers ─────────────────────────────────────────────────────────────
   void _showSnack(String msg, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -399,8 +336,7 @@ class _MakePaymentScreenState extends State<MakePaymentScreen> {
                       screenW: screenW,
                       onPay: () => _handlePayment(
                           i,
-                          sub['name'] as String,
-                          sub['amount'] as int),
+                          sub['name'] as String),
                     );
                   },
                 ),
@@ -502,7 +438,6 @@ class _PlanCard extends StatelessWidget {
     required this.onPay,
   });
 
-  // ── Resolve subscription state for this plan ───────────────────────────
   _PlanState _resolvePlanState() {
     if (subStatus == null) return _PlanState.available;
 
@@ -510,7 +445,6 @@ class _PlanCard extends StatelessWidget {
     (subStatus!['userSubscription'] as String? ?? '').toLowerCase();
     final planLower = name.toLowerCase();
 
-    // Not this plan
     if (userSub != planLower) return _PlanState.available;
 
     final expRaw = subStatus!['userSubscriptionExpireDate'];
@@ -535,7 +469,6 @@ class _PlanCard extends StatelessWidget {
 
     final isActive = state == _PlanState.active;
 
-    // Feature list — you can customise per plan name if needed
     final features = [
       'Unlimited caregiver browsing',
       'Send & manage requests',
@@ -569,7 +502,6 @@ class _PlanCard extends StatelessWidget {
         ),
         child: Column(
           children: [
-            // ── Card header ──────────────────────────────────────
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -581,7 +513,6 @@ class _PlanCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  // Plan icon
                   Container(
                     width: 48,
                     height: 48,
@@ -644,7 +575,6 @@ class _PlanCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  // Status badge
                   if (isActive)
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -683,7 +613,6 @@ class _PlanCard extends StatelessWidget {
                     ? Colors.white10
                     : Colors.grey.shade100),
 
-            // ── Features ─────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
               child: Column(
@@ -716,7 +645,6 @@ class _PlanCard extends StatelessWidget {
               ),
             ),
 
-            // ── Expiry info ───────────────────────────────────────
             if (isActive && expDate != null)
               Padding(
                 padding:
@@ -742,7 +670,6 @@ class _PlanCard extends StatelessWidget {
                 ),
               ),
 
-            // ── CTA button ────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
               child: SizedBox(

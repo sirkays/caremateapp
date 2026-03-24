@@ -537,17 +537,17 @@ class _NotifCard extends StatelessWidget {
                                     .disabledColor)),
                         if (tappable) ...[
                           const Spacer(),
-                          Row(children: [
-                            Text('View',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: cfg.color,
-                                    fontWeight:
-                                    FontWeight.bold)),
-                            const SizedBox(width: 2),
-                            Icon(Icons.arrow_forward_ios_rounded,
-                                size: 10, color: cfg.color),
-                          ]),
+                          // Row(children: [
+                          //   Text('View',
+                          //       style: TextStyle(
+                          //           fontSize: 11,
+                          //           color: cfg.color,
+                          //           fontWeight:
+                          //           FontWeight.bold)),
+                          //   const SizedBox(width: 2),
+                          //   Icon(Icons.arrow_forward_ios_rounded,
+                          //       size: 10, color: cfg.color),
+                          // ]),
                         ],
                       ],
                     ),

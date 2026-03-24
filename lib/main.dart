@@ -31,6 +31,7 @@ Future<void> main() async {
 }
 
 class MyApp extends StatefulWidget {
+  // Keeping this for backwards compatibility if other files still call it
   static setCustomeTheme(BuildContext context, int index) {
     final _MyAppState? state = context.findAncestorStateOfType<_MyAppState>();
     state!.setCustomeTheme(index);
@@ -43,7 +44,6 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-
   @override
   void initState() {
     super.initState();
@@ -59,58 +59,61 @@ class _MyAppState extends State<MyApp> {
           .get();
       if (userDoc.exists) {
         bool isDarkMode = userDoc.get('darkMode') ?? false;
-        setState(() {
-          AppTheme.isLightTheme = !isDarkMode;
-        });
+        // 1. Update the notifier instead of calling setState()
+        AppTheme.isLightThemeNotifier.value = !isDarkMode;
       }
     }
   }
+
   setCustomeTheme(int index) {
+    // 2. Update the notifier here too
     if (index == 6) {
-      setState(() {
-        AppTheme.isLightTheme = true;
-      });
+      AppTheme.isLightThemeNotifier.value = true;
     } else if (index == 7) {
-      setState(() {
-        AppTheme.isLightTheme = false;
-      });
+      AppTheme.isLightThemeNotifier.value = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    Future.delayed(const Duration(milliseconds: 1)).then(
-          (value) => SystemChrome.setSystemUIOverlayStyle(
-        SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness:
-          AppTheme.isLightTheme ? Brightness.dark : Brightness.light,
-          statusBarBrightness:
-          AppTheme.isLightTheme ? Brightness.light : Brightness.dark,
-          systemNavigationBarColor: Colors.black,
-          systemNavigationBarDividerColor: Colors.grey,
-          systemNavigationBarIconBrightness:
-          AppTheme.isLightTheme ? Brightness.dark : Brightness.light,
-        ),
-      ),
-    );
-    return MaterialApp(
-      scrollBehavior: const ScrollBehavior(),
-      title: "CareGiver",
-      theme: AppTheme.getTheme(),
-      debugShowCheckedModeBanner: false,
-      home: const AuthGate(),
-      //routes: routes,
-      //initialRoute: Routes.AUTH, // Set initial route based on login status
+    // 3. Wrap everything in the ValueListenableBuilder
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppTheme.isLightThemeNotifier,
+      builder: (context, isLightTheme, child) {
+
+        // 4. Update the system UI safely whenever the theme changes
+        SystemChrome.setSystemUIOverlayStyle(
+          SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness:
+            isLightTheme ? Brightness.dark : Brightness.light,
+            statusBarBrightness:
+            isLightTheme ? Brightness.light : Brightness.dark,
+            systemNavigationBarColor: Colors.black,
+            systemNavigationBarDividerColor: Colors.grey,
+            systemNavigationBarIconBrightness:
+            isLightTheme ? Brightness.dark : Brightness.light,
+          ),
+        );
+
+        return MaterialApp(
+          scrollBehavior: const ScrollBehavior(),
+          title: "CareGiver",
+          // This will rebuild with the new theme instantly
+          theme: AppTheme.getTheme(),
+          debugShowCheckedModeBanner: false,
+          home: const AuthGate(),
+          //routes: routes,
+        );
+      },
     );
   }
 
-
   var routes = <String, WidgetBuilder>{
-    Routes.AUTH: (BuildContext context) => AuthGate(),
+    Routes.AUTH: (BuildContext context) => const AuthGate(),
     Routes.SPLASH: (BuildContext context) => SplashScreen(),
-    Routes.INTRODUCTION: (BuildContext context) => OnBoardingScreen(),
-    Routes.HOME: (BuildContext context) => AuthGate(),
+    Routes.INTRODUCTION: (BuildContext context) => const OnBoardingScreen(),
+    Routes.HOME: (BuildContext context) => const AuthGate(),
   };
 }
 

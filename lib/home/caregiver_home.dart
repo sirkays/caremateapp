@@ -134,17 +134,40 @@ class _CareGiverHomeState extends State<CareGiverHome>
   }
 
   Future<void> _loadCaregiverInfo() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-    final doc = await FirebaseFirestore.instance
-        .collection('caregiver-info')
-        .doc(uid)
-        .get();
-    if (mounted) {
-      setState(() {
-        _profileComplete = doc.data()?['completed'] == true;
-        _loadingProfile = false;
-      });
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+
+      // If no user is logged in, stop loading and return
+      if (uid == null) {
+        if (mounted) setState(() => _loadingProfile = false);
+        return;
+      }
+
+      final doc = await FirebaseFirestore.instance
+          .collection('caregiver-info')
+          .doc(uid)
+          .get();
+
+      if (mounted) {
+        setState(() {
+          // 1. Explicitly check if the document exists in the database
+          if (doc.exists && doc.data() != null) {
+            _profileComplete = doc.data()?['completed'] == true;
+          } else {
+            // 2. If it doesn't exist yet, the profile is definitely incomplete
+            _profileComplete = false;
+          }
+
+          // 3. Always set loading to false when done
+          _loadingProfile = false;
+        });
+      }
+    } catch (e) {
+      // Prevent the UI from getting stuck if Firebase throws an error
+      if (mounted) {
+        setState(() => _loadingProfile = false);
+      }
+      debugPrint("Error loading caregiver info: $e");
     }
   }
 
@@ -245,7 +268,24 @@ class _CareGiverHomeState extends State<CareGiverHome>
                   // ── Profile incomplete banner ─────────────────────
                   if (!_loadingProfile && !_profileComplete)
                     SliverToBoxAdapter(
-                      child: _ProfileBanner(primary: primary),
+                      child: _ProfileBanner(
+                        primary: primary,
+                        onUpdateTap: () async {
+                          // Wait for the user to return from the form
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => UserDetailsPage()),
+                          );
+
+                          // Force a UI refresh when they come back
+                          if (mounted) {
+                            setState(() {
+                              _loadingProfile = true;
+                            });
+                            await _loadCaregiverInfo();
+                          }
+                        },
+                      ),
                     ),
 
                   // ── Current Resident card ─────────────────────────
@@ -643,15 +683,19 @@ class _Header extends StatelessWidget {
 // ─── Profile incomplete banner ────────────────────────────────────────────────
 class _ProfileBanner extends StatelessWidget {
   final Color primary;
-  const _ProfileBanner({required this.primary});
+  final VoidCallback onUpdateTap; // 1. Add this callback
+
+  const _ProfileBanner({
+    required this.primary,
+    required this.onUpdateTap, // 2. Require it in the constructor
+  });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
       child: Container(
-        padding:
-        const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
@@ -660,8 +704,7 @@ class _ProfileBanner extends StatelessWidget {
             ],
           ),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-              color: const Color(0xFFFE9870).withOpacity(0.3)),
+          border: Border.all(color: const Color(0xFFFE9870).withOpacity(0.3)),
         ),
         child: Row(
           children: [
@@ -678,25 +721,17 @@ class _ProfileBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 'Your caregiver profile is incomplete',
-                style: Theme.of(context)
-                    .textTheme
-                    .displayLarge!
-                    .copyWith(
+                style: Theme.of(context).textTheme.displayLarge!.copyWith(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFFFE9870)),
               ),
             ),
             InkWell(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => UserDetailsPage()),
-              ),
+              onTap: onUpdateTap, // 3. Use the callback here instead of Navigator.push
               borderRadius: BorderRadius.circular(10),
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFE9870),
                   borderRadius: BorderRadius.circular(10),

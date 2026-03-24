@@ -1,6 +1,5 @@
-import 'package:caremate/Widget/buttons.dart';
 import 'package:caremate/Widget/phonefields.dart';
-import 'package:caremate/Widget/textfields.dart';
+import 'package:caremate/caregiver_info/_responsive_form.dart';
 import 'package:caremate/caregiver_info/professional_detail.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -17,276 +16,212 @@ class UserDetailsPage extends StatefulWidget {
 
 class _UserDetailsPageState extends State<UserDetailsPage> {
   final _formKey = GlobalKey<FormState>();
-  final TextEditingController _fullNameController = TextEditingController();
-  final TextEditingController _addressController = TextEditingController();
-  final TextEditingController _genderController = TextEditingController();
-  final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _aboutYouController = TextEditingController(); // New controller
-  User? currentUser = FirebaseAuth.instance.currentUser;
+  final _fullNameController = TextEditingController();
+  final _addressController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _aboutYouController = TextEditingController();
+
+  String? _selectedGender;
+  bool _isLoading = true;
+  final User? currentUser = FirebaseAuth.instance.currentUser;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadUserData();
-    });
+    _loadUserData();
   }
 
   @override
   void dispose() {
     _fullNameController.dispose();
     _addressController.dispose();
-    _genderController.dispose();
     _phoneController.dispose();
-    _aboutYouController.dispose(); // Dispose the new controller
+    _aboutYouController.dispose();
     super.dispose();
   }
 
   Future<void> _loadUserData() async {
-    // 1. Open the Hive box and grab whatever’s already been saved
     final box = await Hive.openBox('userData_${currentUser?.uid}');
-    final Map<String, dynamic> userData = Map<String, dynamic>.from(
+    final userData = Map<String, dynamic>.from(
       box.get('userInfo', defaultValue: <String, dynamic>{}),
     );
 
-    // 2. Try to load fresh fullName from Firestore
     String fullName = '';
     try {
       final doc = await FirebaseFirestore.instance
           .collection('Users')
-          .doc(currentUser!.uid)
+          .doc(currentUser?.uid)
           .get();
-
-      if (doc.exists && doc.data()!.containsKey('fullName')) {
+      if (doc.exists && doc.data()?['fullName'] != null) {
         fullName = doc.data()!['fullName'] as String;
       }
-    } catch (e) {
-      debugPrint('Error fetching fullName from Firestore: $e');
-    }
+    } catch (_) {}
 
-    // 3. If Firestore didn’t yield anything, fall back to Hive or email
-    fullName = fullName.isNotEmpty
-        ? fullName
-        : (userData['fullName'] as String? ?? currentUser?.email ?? '');
-
-    // 4. Populate your controllers
-    if (userData.isNotEmpty) {
-      setState(() {
-        _fullNameController.text = fullName;
-        _addressController.text = userData['address'] ?? '';
-        _genderController.text = userData['gender'] ?? '';
-        _phoneController.text = userData['phone'] ?? '';
-        _aboutYouController.text = userData['aboutYou'] ?? '';
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _fullNameController.text = fullName.isNotEmpty
+          ? fullName
+          : (userData['fullName'] as String? ?? currentUser?.email ?? '');
+      _addressController.text = userData['address'] ?? '';
+      _selectedGender = (userData['gender'] as String?)?.isNotEmpty == true
+          ? userData['gender']
+          : null;
+      _phoneController.text = userData['phone'] ?? '';
+      _aboutYouController.text = userData['aboutYou'] ?? '';
+      _isLoading = false;
+    });
   }
 
-
-  Future<Map<String, dynamic>> getUserData() async {
-    var box = await Hive.openBox('userData_${currentUser?.uid}');
-    return Map<String, dynamic>.from(box.get('userInfo', defaultValue: {}));
-  }
-
-  void moveNext(BuildContext context) async {
+  Future<void> _moveNext() async {
     if (!_formKey.currentState!.validate()) return;
-
-    if (_addressController.text.isEmpty ||
-        _genderController.text.trim() == 'none' ||
-        _phoneController.text.isEmpty) {
-      _showAlert(context, "All details are required");
+    final uid = currentUser?.uid;
+    if (uid == null) {
+      showAppMessage(context, 'Unable to identify the current user.', error: true);
       return;
     }
 
-    String fullName = currentUser?.email ?? '';
-
-    try {
-      // Fetch the user document from Firestore
-      final doc = await FirebaseFirestore.instance
-          .collection('Users')
-          .doc(currentUser!.uid)
-          .get();
-
-      if (doc.exists && doc.data()!.containsKey('fullName')) {
-        fullName = doc.data()!['fullName'] as String;
-      }
-    } catch (e) {
-      // You might want to log this error or show a message
-      debugPrint('Error fetching fullName: $e');
-    }
-
-    // Open a Hive box scoped to this user
-    final box = await Hive.openBox('userData_${currentUser!.uid}');
-
-    final userData = <String, dynamic>{
-      'fullName': fullName,
+    final box = await Hive.openBox('userData_$uid');
+    await box.put('userInfo', <String, dynamic>{
+      'fullName': _fullNameController.text.trim(),
       'address': _addressController.text.trim(),
-      'gender': _genderController.text.trim(),
+      'gender': _selectedGender ?? '',
       'phone': _phoneController.text.trim(),
       'aboutYou': _aboutYouController.text.trim(),
-    };
+    });
 
-    await box.put('userInfo', userData);
-
+    if (!mounted) return;
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ProfessionalDetailsPage(userUid: currentUser!.uid),
-      ),
-    );
-  }
-
-  void _showAlert(BuildContext context, String message) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        backgroundColor: Colors.white,
-        title: const Row(
-          children: [
-            Icon(Icons.info, color: Colors.blue),
-            SizedBox(width: 8),
-            Text(
-              "Information",
-              style: TextStyle(
-                color: Colors.blue,
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          message,
-          style: const TextStyle(fontSize: 16, color: Colors.black87),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: Text("OK"),
-          ),
-        ],
+        builder: (_) => ProfessionalDetailsPage(userUid: uid),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('CareGiver Basic Detail'),
-        surfaceTintColor: Colors.white,
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          return GestureDetector(
-            onTap: () => FocusScope.of(context).unfocus(), // Dismiss keyboard when tapping outside
-            child: SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          "Step 1 of 8",
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          "Fill in basic information about you.",
-                          style: TextStyle(fontSize: 14),
-                        ),
-                        /*const SizedBox(height: 20),
-                        MyTextCustomField(
-                          controller: _fullNameController,
-                          labelText: 'Full Name',
-                          click: () {},
-                          validator: (value) => value == null || value.isEmpty
-                              ? 'Please provide your full name.'
-                              : null,
-                        ),*/
-                        SizedBox(height: 16),
-                        MyTextCustomField(
-                          controller: _addressController,
-                          labelText: 'House Address',
-                          click: () {},
-                          validator: (value) => value == null || value.isEmpty
-                              ? 'Please provide your house address.'
-                              : null,
-                        ),
-                        SizedBox(height: 16),
-                        MyPhoneCustomField(
-                          controller: _phoneController,
-                          labelText: 'Phone Number',
-                          click: () {},
-                          keyboardtype: TextInputType.phone,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(15),
-                          ],
-                          validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'Please provide your phone number';
-                            }
-                            if (!RegExp(r'^\d+$').hasMatch(value)) {
-                              return 'Only numbers are allowed';
-                            }
-                            if (value.length < 10) {
-                              return 'Phone number must be at least 10 digits';
-                            }
-                            return null;
-                          },
-                        ),
-                        SizedBox(height: 16),
-                        DropdownMenu(
-                          controller: _genderController,
-                          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                          width: MediaQuery.of(context).size.width - 30,
-                          initialSelection: "none",
-                          dropdownMenuEntries: const [
-                            DropdownMenuEntry(value: "none", label: 'Select Gender'),
-                            DropdownMenuEntry(value: "male", label: 'Male'),
-                            DropdownMenuEntry(value: "female", label: 'Female'),
-                            DropdownMenuEntry(value: "others", label: 'Others'),
-                          ],
-                          onSelected: (value) {},
-                        ),
-                        const SizedBox(height: 16),
-                        MyTextCustomField(
-                          controller: _aboutYouController,
-                          labelText: 'Tell us about you',
-                          click: () {},
-                          validator: (value) => value == null || value.isEmpty
-                              ? 'Please tell us about you.'
-                              : null,
-                        ),
-
-                        const SizedBox(height: 25),
-
-                        MyButton(
-                          btnName: "Next",
-                          click: () => moveNext(context),
-                        ),
-                      ],
+    return ResponsiveFormScaffold(
+      title: 'Caregiver basic details',
+      step: 1,
+      totalSteps: 8,
+      subtitle: 'Enter your personal details so your caregiver profile starts with clear and trustworthy information.',
+      isLoading: _isLoading,
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              sectionTitle(
+                'Personal information',
+                subtitle: 'These details help families understand who you are and how to contact you.',
+                icon: Icons.person_outline_rounded,
+              ),
+              responsiveRow(
+                context,
+                [
+                  TextFormField(
+                    controller: _fullNameController,
+                    readOnly: true,
+                    decoration: appInputDecoration(
+                      context,
+                      'Full name',
+                      hint: 'Loaded from your profile',
+                      prefixIcon: const Icon(Icons.badge_outlined),
                     ),
+                  ),
+                  TextFormField(
+                    controller: _phoneController,
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(15),
+                    ],
+                    decoration: appInputDecoration(
+                      context,
+                      'Phone number',
+                      hint: 'Enter active phone number',
+                      prefixIcon: const Icon(Icons.phone_outlined),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Please provide your phone number';
+                      }
+                      if (value.trim().length < 10) {
+                        return 'Phone number must be at least 10 digits';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _addressController,
+                maxLines: 2,
+                decoration: appInputDecoration(
+                  context,
+                  'House address',
+                  hint: 'Enter your residential address',
+                  prefixIcon: const Icon(Icons.home_outlined),
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Please provide your house address'
+                    : null,
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _selectedGender,
+                dropdownColor: Colors.white,
+                style: const TextStyle(color: Colors.black),
+                decoration: appInputDecoration(
+                  context,
+                  'Gender',
+                  prefixIcon: const Icon(Icons.people_outline_rounded),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'male',
+                    child: Text('Male', style: TextStyle(color: Colors.black)),
+                  ),
+                  DropdownMenuItem(
+                    value: 'female',
+                    child: Text('Female', style: TextStyle(color: Colors.black)),
+                  ),
+                  DropdownMenuItem(
+                    value: 'others',
+                    child: Text('Others', style: TextStyle(color: Colors.black)),
+                  ),
+                ],
+                onChanged: (value) => setState(() => _selectedGender = value),
+                validator: (value) => value == null || value.isEmpty
+                    ? 'Please select your gender'
+                    : null,
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _aboutYouController,
+                maxLines: 5,
+                minLines: 4,
+                decoration: appInputDecoration(
+                  context,
+                  'About you',
+                  hint: 'Briefly describe your personality, strengths, and caregiving style',
+                  prefixIcon: const Padding(
+                    padding: EdgeInsets.only(bottom: 60),
+                    child: Icon(Icons.edit_note_rounded),
                   ),
                 ),
               ),
-            ),
-          );
-        },
-      ),
+              const SizedBox(height: 28),
+              AppPrimaryButton(
+                text: 'Save and continue',
+                onPressed: _moveNext,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
